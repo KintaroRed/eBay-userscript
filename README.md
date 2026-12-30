@@ -8,8 +8,9 @@ appears at checkout. **eBay True Total** is a Tampermonkey userscript that adds 
 wherever eBay shows a price: item pages, search results, category and store pages,
 home-page deal tiles, and "similar items" carousels.
 
-[📖 Full guide & live demo](docs/index.html) ·
-[⬇️ Install the userscript](https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js) ·
+[📖 Homepage & live demo](docs/index.html) ·
+[⬇️ Download .user.js](https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js) ·
+[🔌 Install with Tampermonkey](https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js) ·
 [🧾 Version history & internals](HANDOFF.md)
 
 > **Totals are estimates.** eBay calculates actual sales tax at checkout from your
@@ -35,8 +36,13 @@ Item pages get a larger "Total cost" card with the same breakdown, a settings ge
 rather keep eBay's original price visible and show the total beside it.
 
 Listing totals default to **200% text size** so they are easy to read. Use
-**Listing text size %** in the settings panel to choose 100–300%. The green boxes
+**Listing text size %** in the settings panel to choose 100–300%. The boxes
 wrap within their own listing instead of overlapping adjacent carousel tiles.
+
+The default theme is green with a solid background and system font. Open the
+floating ⚙ to choose **green, blue, purple, orange, or pink**, enable **gradient
+backgrounds**, or select a system, sans, serif, or monospace font. Theme choices
+save with the rest of your settings.
 
 The formula:
 
@@ -58,11 +64,14 @@ total   = price + shipping + tax
    - [Chrome / Edge / Brave / Opera — Chrome Web Store](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo)
    - [Firefox — Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/tampermonkey/)
    - [Safari — App Store](https://apps.apple.com/app/tampermonkey/id1482490089)
-2. **Click to install the script:**
-   [ebay-true-total.user.js (raw)](https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js)
+2. **Download or install the script:**
+   - [Download `ebay-true-total.user.js`](https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js)
+   - [Open the Tampermonkey install link](https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js)
 
    Tampermonkey will open an install confirmation page showing the script name,
-   version, permissions, and supported eBay domains. Click **Install**.
+   version, permissions, and supported eBay domains. Click **Install**. If your
+   browser displays raw text instead, use **Tampermonkey dashboard → Utilities →
+   Import from URL** and paste the install link.
 3. **Open eBay** — any page with prices works immediately. No account, login, or
    configuration is required to start.
 4. **Set your tax rate** (see below) so the estimate matches your delivery address.
@@ -104,6 +113,9 @@ Press **Esc** to close the panel.
 | Show the true total on listings | On | Master switch; turn off to see eBay untouched |
 | Display | **Replace the price with the total** | `replace` puts the green box in the price's place; `badge` keeps the original price and adds the box beside it |
 | Listing text size % | **200** (roughly double) | Scales listing totals and math from 100% to 300%; changes save automatically |
+| Theme color | **Green** | Green, blue, purple, orange, or pink for listing boxes and item-page totals |
+| Gradient backgrounds | **Off** | Uses a soft two-color gradient instead of a solid background |
+| Font | **eBay / system** | System, Arial/Helvetica, Georgia/serif, or Courier/monospace |
 | Sales-tax rate % | **7.75** (San Diego, CA combined) | Combined state + county + city rate for your delivery address (0–30) |
 | Apply tax to shipping too | On | Most US states tax shipping; turn off if yours doesn't |
 | Show the math under the total | On | Shows `price + shipping + tax` on item pages |
@@ -175,8 +187,8 @@ node test.mjs
 ```
 
 Also confirm zero double spaces, trailing whitespace, and tabs in
-`ebay-true-total.user.js`. Current status: **147/147** behavioral checks across
-**27 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
+`ebay-true-total.user.js`. Current status: **159/159** behavioral checks across
+**28 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
 full architecture and bug history.
 
 ## License

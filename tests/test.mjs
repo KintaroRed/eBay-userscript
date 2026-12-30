@@ -470,8 +470,17 @@ console.log('\n=== 19. settings persist across page loads (Tampermonkey legacy G
   const scaleSel = panel.querySelector('[data-role="scale"]');
   scaleSel.value = '150';
   scaleSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  const themeSel = panel.querySelector('[data-role="theme"]');
+  themeSel.value = 'purple';
+  themeSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  const gradientInput = panel.querySelector('[data-role="gradient"]');
+  gradientInput.checked = true;
+  gradientInput.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  const fontSel = panel.querySelector('[data-role="font"]');
+  fontSel.value = 'mono';
+  fontSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
   await sleep(900);
-  check('written to GM storage', gmStore.get(SK)?.taxRate === 9.5 && gmStore.get(SK)?.mode === 'badge' && gmStore.get(SK)?.textScale === 1.5, `-> ${JSON.stringify(gmStore.get(SK))}`);
+  check('written to GM storage', gmStore.get(SK)?.taxRate === 9.5 && gmStore.get(SK)?.mode === 'badge' && gmStore.get(SK)?.textScale === 1.5 && gmStore.get(SK)?.themeColor === 'purple' && gmStore.get(SK)?.gradient === true && gmStore.get(SK)?.fontFamily === 'mono', `-> ${JSON.stringify(gmStore.get(SK))}`);
   check('also mirrored to localStorage', !!first.w.localStorage.getItem(SK));
   check('save confirmation flashed in panel', panel.querySelector('.ebtt-p-autosave').textContent.includes('saved'), `-> "${panel.querySelector('.ebtt-p-autosave').textContent}"`);
   first.w.close();
@@ -483,6 +492,8 @@ console.log('\n=== 19. settings persist across page loads (Tampermonkey legacy G
   check('rate persisted across page load', p2.querySelector('[data-role="rate"]').value === '9.5', `-> ${p2.querySelector('[data-role="rate"]').value}`);
   check('mode persisted across page load', p2.querySelector('[data-role="mode"]').value === 'badge', `-> ${p2.querySelector('[data-role="mode"]').value}`);
   check('text size persisted and applied across page load', p2.querySelector('[data-role="scale"]').value === '150' && second.w.document.querySelector('.ebtt-card')?.style.getPropertyValue('--ebtt-card-total-size') === '19.5px');
+  check('theme choices persisted across page load', p2.querySelector('[data-role="theme"]').value === 'purple' && p2.querySelector('[data-role="gradient"]').checked && p2.querySelector('[data-role="font"]').value === 'mono');
+  check('persisted theme applied to cards', second.w.document.querySelector('.ebtt-card')?.style.getPropertyValue('--ebtt-accent') === '#6d28d9' && second.w.document.querySelector('.ebtt-card')?.style.getPropertyValue('--ebtt-background').includes('linear-gradient') && second.w.document.querySelector('.ebtt-card')?.style.getPropertyValue('--ebtt-font').includes('Courier New'));
   check('persisted mode applied to the page', compacts(second.w).length === 3, `-> ${compacts(second.w).length}`);
   const pill = second.w.document.querySelector('.ebtt-card');
   check('persisted rate applied ($2.94 tax == 9.5% of $30.98, not 7.75%)', (pill?.title || '').includes('$2.94 tax'), `-> "${pill?.title}"`);
@@ -724,6 +735,46 @@ console.log('\n=== 27. nested similar-item prices, constrained cards, and adjust
   check('text size saves to settings storage', store.get(SK).textScale === 1.5, `-> ${store.get(SK).textScale}`);
   check('text size redraws the listing at 150%', cards(w)[0].style.getPropertyValue('--ebtt-card-total-size') === '19.5px');
   check('redraw keeps the total accurate', compactTexts(w)[0] === '$26.94', `-> ${compactTexts(w)[0]}`);
+  w.close();
+}
+
+console.log('\n=== 28. themes: colors, gradients, fonts, reset, and item cards ===');
+{
+  const { w, store } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=themes', {});
+  await sleep(1000);
+  const initial = cards(w)[0];
+  check('default theme is green, solid, and system', initial.style.getPropertyValue('--ebtt-accent') === '#0b7a3c' && initial.style.getPropertyValue('--ebtt-background') === '#e8f7ee' && initial.style.getPropertyValue('--ebtt-font').includes('Market Sans'));
+  w.document.getElementById('ebtt-floating-gear').click();
+  const panel = w.document.getElementById('ebtt-panel');
+  const theme = panel.querySelector('[data-role="theme"]');
+  const gradient = panel.querySelector('[data-role="gradient"]');
+  const font = panel.querySelector('[data-role="font"]');
+  check('theme controls are available', !!theme && !!gradient && !!font);
+  theme.value = 'blue';
+  theme.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  check('blue color saves and applies', store.get(SK).themeColor === 'blue' && cards(w)[0].style.getPropertyValue('--ebtt-accent') === '#1d4ed8');
+  gradient.checked = true;
+  gradient.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  check('gradient saves and applies', store.get(SK).gradient === true && cards(w)[0].style.getPropertyValue('--ebtt-background').includes('linear-gradient'));
+  font.value = 'serif';
+  font.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  check('font saves and applies', store.get(SK).fontFamily === 'serif' && cards(w)[0].style.getPropertyValue('--ebtt-font').includes('Georgia'));
+  check('theme changes do not alter totals', compactTexts(w)[0] === '$33.38', `-> ${compactTexts(w)[0]}`);
+  panel.querySelector('[data-role="reset"]').click();
+  await sleep(800);
+  check('reset restores the default theme', store.get(SK).themeColor === 'green' && store.get(SK).gradient === false && store.get(SK).fontFamily === 'system' && cards(w)[0].style.getPropertyValue('--ebtt-accent') === '#0b7a3c');
+  w.close();
+}
+{
+  const { w } = boot(MODERN('US $20.00', 'US $5.00'), 'https://www.ebay.com/itm/909090909', { themeColor: 'purple', gradient: true, fontFamily: 'mono' });
+  await sleep(1000);
+  const itemBadge = badge(w);
+  check('item card uses the selected color and gradient', itemBadge.style.getPropertyValue('--ebtt-item-accent') === '#6d28d9' && itemBadge.style.getPropertyValue('--ebtt-item-background').includes('linear-gradient'));
+  check('item card uses the selected font', itemBadge.style.getPropertyValue('--ebtt-font').includes('Courier New'));
+  check('item total remains accurate with a theme', badgeText(w).includes('$26.94'), `-> ${badgeText(w)}`);
   w.close();
 }
 

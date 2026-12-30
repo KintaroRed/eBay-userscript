@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name eBay True Total — Price + Shipping + Estimated Tax
 // @namespace ebay-true-total
-// @version 0.0.8
+// @version 0.0.9
 // @description Shows the real bottom-line cost (item price + shipping + estimated sales tax) everywhere on eBay: item pages, search results, category and store pages, home page tiles. Defaults to replacing the price with the total; can also show it next to the price. Each listing gets a green box with the total and the math beneath it; listings are found generically, so the home page and future layouts work too. Replacement is self-healing, so prices never vanish while eBay re-renders. Settings persist across pages. Tax rate is editable in-page.
 // @author you
 // @license MIT
@@ -77,6 +77,9 @@
     taxShipping: true, // true = shipping is taxable too (most US states)
     showBreakdown: true, // show the math under the item-page total
     textScale: 2, // listing total text size multiplier (200% = roughly double)
+    themeColor: 'green', // green, blue, purple, orange, or pink
+    gradient: false, // use a soft gradient instead of a solid background
+    fontFamily: 'system', // system, sans, serif, or mono
   };
 
   /* Storage across three environments:
@@ -191,7 +194,10 @@
   }
 
   function settingsKey() {
-    return [settings.taxRate, settings.taxShipping, settings.mode, settings.showBreakdown, cardTextScale()].join('|');
+    return [
+      settings.taxRate, settings.taxShipping, settings.mode, settings.showBreakdown,
+      cardTextScale(), settings.themeColor, settings.gradient, settings.fontFamily,
+    ].join('|');
   }
 
   /* ------------------------------------------------------------------ *
@@ -649,6 +655,70 @@
   const UI = { sig: '', rec: null, panel: null };
   const FONT = '"Market Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
+  const THEMES = {
+    green: {
+      accent: '#0b7a3c', background: '#e8f7ee', backgroundEnd: '#d9f2e3',
+      border: '#b7e2c6', math: '#4b5563', itemAccent: '#3665f3',
+    },
+    blue: {
+      accent: '#1d4ed8', background: '#eaf1ff', backgroundEnd: '#dbe7ff',
+      border: '#b9cdf5', math: '#4b5563',
+    },
+    purple: {
+      accent: '#6d28d9', background: '#f3e8ff', backgroundEnd: '#e9d5ff',
+      border: '#d8b4fe', math: '#4b5563',
+    },
+    orange: {
+      accent: '#9a3412', background: '#fff7ed', backgroundEnd: '#ffedd5',
+      border: '#fed7aa', math: '#4b5563',
+    },
+    pink: {
+      accent: '#9d174d', background: '#fdf2f8', backgroundEnd: '#fce7f3',
+      border: '#f5b7d0', math: '#4b5563',
+    },
+  };
+
+  const FONT_OPTIONS = {
+    system: FONT,
+    sans: 'Arial, Helvetica, sans-serif',
+    serif: 'Georgia, "Times New Roman", serif',
+    mono: '"Courier New", Courier, monospace',
+  };
+
+  function themeKey() {
+    return Object.prototype.hasOwnProperty.call(THEMES, settings.themeColor) ? settings.themeColor : 'green';
+  }
+
+  function fontKey() {
+    return Object.prototype.hasOwnProperty.call(FONT_OPTIONS, settings.fontFamily) ? settings.fontFamily : 'system';
+  }
+
+  function themeBackground(theme) {
+    if (!settings.gradient) return theme.background;
+    return 'linear-gradient(135deg, ' + theme.background + ' 0%, ' + theme.backgroundEnd + ' 100%)';
+  }
+
+  function applyTheme(el, item) {
+    const key = themeKey();
+    const theme = THEMES[key];
+    el.style.setProperty('--ebtt-font', FONT_OPTIONS[fontKey()]);
+    el.style.setProperty('--ebtt-accent', theme.accent);
+    el.style.setProperty('--ebtt-math-color', theme.math);
+    el.style.setProperty('--ebtt-border', theme.border);
+    el.style.setProperty('--ebtt-background', themeBackground(theme));
+    if (!item) return;
+
+    // Preserve the original blue item card for the default green/solid theme.
+    const originalItem = key === 'green' && !settings.gradient;
+    const itemAccent = originalItem ? '#3665f3' : (theme.itemAccent || theme.accent);
+    el.style.setProperty('--ebtt-item-accent', itemAccent);
+    el.style.setProperty('--ebtt-item-total', theme.accent);
+    el.style.setProperty('--ebtt-item-background', originalItem
+      ? 'linear-gradient(180deg, #f4f8ff 0%, #eaf1ff 100%)'
+      : themeBackground(theme));
+    el.style.setProperty('--ebtt-item-border', originalItem ? '#c7d3ea' : theme.border);
+  }
+
   function ensureStyles() {
     if (document.getElementById('ebtt-style')) return;
     const style = document.createElement('style');
@@ -662,11 +732,11 @@
         flex-basis: 100%;
         margin: 12px 0 6px;
         padding: 10px 14px 12px;
-        background: linear-gradient(180deg, #f4f8ff 0%, #eaf1ff 100%);
-        border: 1px solid #c7d3ea;
-        border-left: 4px solid #3665f3;
+        background: var(--ebtt-item-background, linear-gradient(180deg, #f4f8ff 0%, #eaf1ff 100%));
+        border: 1px solid var(--ebtt-item-border, #c7d3ea);
+        border-left: 4px solid var(--ebtt-item-accent, #3665f3);
         border-radius: 10px;
-        font-family: ${FONT};
+        font-family: var(--ebtt-font, ${FONT});
         font-size: 14px;
         line-height: 1.35;
         color: #111820;
@@ -677,7 +747,7 @@
         font-size: 12px; font-weight: 700; color: #3b4754;
         text-transform: uppercase; letter-spacing: .05em;
       }
-      #ebtt-badge .ebtt-total { font-size: 24px; font-weight: 800; color: #0b7a3c; letter-spacing: -.02em; }
+      #ebtt-badge .ebtt-total { font-size: 24px; font-weight: 800; color: var(--ebtt-item-total, #0b7a3c); letter-spacing: -.02em; }
       #ebtt-badge .ebtt-gear {
         margin-left: auto; width: 26px; height: 26px; padding: 0;
         border: 1px solid #b9c6dd; border-radius: 50%;
@@ -685,7 +755,7 @@
         cursor: pointer;
       }
       #ebtt-badge .ebtt-gear:hover { background: #eef3ff; }
-      #ebtt-badge .ebtt-math { margin-top: 4px; font-size: 12.5px; color: #4b5563; }
+      #ebtt-badge .ebtt-math { margin-top: 4px; font-size: 12.5px; color: var(--ebtt-math-color, #4b5563); }
       #ebtt-badge .ebtt-warn { margin-top: 4px; font-size: 12px; color: #9a5b00; }
 
       .ebtt-card {
@@ -698,10 +768,10 @@
         min-width: 0;
         margin: 4px 0;
         padding: 6px 9px 7px;
-        background: #e8f7ee;
-        border: 1px solid #b7e2c6;
+        background: var(--ebtt-background, #e8f7ee);
+        border: 1px solid var(--ebtt-border, #b7e2c6);
         border-radius: 8px;
-        font-family: ${FONT};
+        font-family: var(--ebtt-font, ${FONT});
         white-space: normal;
         vertical-align: top;
         overflow-wrap: anywhere;
@@ -714,8 +784,8 @@
         white-space: normal;
         overflow-wrap: anywhere;
       }
-      .ebtt-card-total { font-size: var(--ebtt-card-total-size, 26px); font-weight: 800; line-height: 1.2; color: #0b7a3c; }
-      .ebtt-card-math { font-size: var(--ebtt-card-math-size, 21px); line-height: 1.3; color: #4b5563; }
+      .ebtt-card-total { font-size: var(--ebtt-card-total-size, 26px); font-weight: 800; line-height: 1.2; color: var(--ebtt-accent, #0b7a3c); }
+      .ebtt-card-math { font-size: var(--ebtt-card-math-size, 21px); line-height: 1.3; color: var(--ebtt-math-color, #4b5563); }
       /* Replace mode. The :has() guards make hiding conditional on our box
          actually being present, so if eBay re-renders and removes it, the
          original price reappears instead of vanishing. */
@@ -759,6 +829,8 @@
         z-index: 2147483646;
         display: none;
         width: 312px;
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
         box-sizing: border-box;
         padding: 14px 16px 12px;
         background: #fff;
@@ -860,6 +932,7 @@
     box.className = 'ebtt-card';
     box.dataset.ebtt = '';
     box.title = tip;
+    applyTheme(box, false);
     const scale = cardTextScale();
     box.style.setProperty('--ebtt-card-total-size', (13 * scale) + 'px');
     box.style.setProperty('--ebtt-card-math-size', (10.5 * scale) + 'px');
@@ -907,6 +980,7 @@
     const badge = document.createElement('div');
     badge.id = 'ebtt-badge';
     badge.dataset.ebtt = '';
+    applyTheme(badge, true);
     badge.innerHTML = [
       '<div class="ebtt-head">',
       '<span class="ebtt-caption">Total cost</span>',
@@ -951,6 +1025,24 @@
       '<option value="replace">Replace the price with the total</option>',
       '</select>',
       '</label>',
+      '<label class="ebtt-p-stack">Theme color',
+      '<select data-role="theme">',
+      '<option value="green">Green</option>',
+      '<option value="blue">Blue</option>',
+      '<option value="purple">Purple</option>',
+      '<option value="orange">Orange</option>',
+      '<option value="pink">Pink</option>',
+      '</select>',
+      '</label>',
+      '<label class="ebtt-p-row"><input type="checkbox" data-role="gradient"> Use gradient backgrounds</label>',
+      '<label class="ebtt-p-stack">Font',
+      '<select data-role="font">',
+      '<option value="system">eBay / system</option>',
+      '<option value="sans">Arial / Helvetica</option>',
+      '<option value="serif">Georgia / serif</option>',
+      '<option value="mono">Courier / monospace</option>',
+      '</select>',
+      '</label>',
       '<label class="ebtt-p-row">Listing text size %<input type="number" data-role="scale" min="100" max="300" step="25"></label>',
       '<label class="ebtt-p-row">Sales-tax rate %<input type="number" data-role="rate" min="0" max="30" step="0.001"></label>',
       '<label class="ebtt-p-row"><input type="checkbox" data-role="taxship"> Apply tax to shipping too</label>',
@@ -966,6 +1058,9 @@
     const q = (role) => p.querySelector('[data-role="' + role + '"]');
     const enabled = q('enabled');
     const mode = q('mode');
+    const theme = q('theme');
+    const gradient = q('gradient');
+    const font = q('font');
     const scale = q('scale');
     const rate = q('rate');
     const taxship = q('taxship');
@@ -985,6 +1080,9 @@
     const syncToPanel = () => {
       enabled.checked = !!settings.enabled;
       mode.value = settings.mode;
+      theme.value = themeKey();
+      gradient.checked = !!settings.gradient;
+      font.value = fontKey();
       scale.value = String(Math.round(cardTextScale() * 100));
       rate.value = settings.taxRate;
       taxship.checked = !!settings.taxShipping;
@@ -999,6 +1097,9 @@
 
     enabled.addEventListener('change', () => { saveSettings({ enabled: enabled.checked }); flashSaved(); refresh(); });
     mode.addEventListener('change', () => { saveSettings({ mode: mode.value }); flashSaved(); refresh(); });
+    theme.addEventListener('change', () => { saveSettings({ themeColor: theme.value }); flashSaved(); refresh(); });
+    gradient.addEventListener('change', () => { saveSettings({ gradient: gradient.checked }); flashSaved(); refresh(); });
+    font.addEventListener('change', () => { saveSettings({ fontFamily: font.value }); flashSaved(); refresh(); });
     scale.addEventListener('change', () => {
       const entered = parseFloat(scale.value);
       const value = Number.isFinite(entered) ? entered : 200;
