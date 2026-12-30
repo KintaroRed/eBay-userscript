@@ -43,8 +43,9 @@ The default theme is green with a solid background and system font. Open the
 floating ⚙ to choose **green, blue, purple, orange, pink**, a dedicated
 **red/black gradient**, or **Custom**. Custom mode provides color pickers for the
 total, background, gradient end, border, and math text. The existing gradient
-checkbox, four font choices, and text sizing still work, and all theme choices
-save with the rest of your settings.
+checkbox, **Dark mode compatibility** toggle (a light outer ring and glow for
+dark backgrounds), four font choices, and text sizing still work, and all theme
+choices save with the rest of your settings.
 
 Each physical listing gets one card. Within a listing tile, canonical `/itm/123`
 links, query variants, and `/itm/123/m.html` links are treated as the same item;
@@ -61,8 +62,10 @@ total   = price + shipping + tax
 ```
 
 - **Free shipping** or **local pickup** → shipping counted as `$0`.
-- **Shipping not shown on the listing** → excluded from the total, and the math
-  line says `+ ship not shown` (item pages also show a warning).
+- **Shipping not shown on the listing** → the numeric figure is labeled as a
+  subtotal. The math line uses only the item price and item-only tax, then says
+  `shipping not shown (excluded)`; item pages also warn that shipping and tax on
+  shipping are excluded.
 - Concrete shipping amounts always win over vague phrases like "See details".
 
 ---
@@ -125,6 +128,7 @@ Press **Esc** to close the panel.
 | Theme color | **Green** | Green, blue, purple, orange, pink, red/black gradient, or Custom for listing boxes and item-page totals |
 | Custom colors | Green defaults | In Custom mode, choose the total, background, gradient end, border, and math text colors |
 | Gradient backgrounds | **Off** | Uses a soft two-color gradient instead of a solid background; the red/black preset is always a gradient |
+| Dark mode compatibility | **Off** | Adds a light outer ring and glow to listing and item-page theme boxes for dark backgrounds |
 | Font | **eBay / system** | System, Arial/Helvetica, Georgia/serif, or Courier/monospace |
 | Sales-tax rate % | **7.75** (San Diego, CA combined) | Combined state + county + city rate for your delivery address (0–30) |
 | Apply tax to shipping too | On | Most US states tax shipping; turn off if yours doesn't |
@@ -174,7 +178,7 @@ from the eBay DOM you're already viewing.
 |---|---|
 | Nothing changes on eBay | Make sure Tampermonkey is enabled (not paused) and the script is enabled in its dashboard; check that you're on a supported `ebay.*` domain |
 | Totals look slightly off from checkout | Update **Sales-tax rate %** to the combined rate for your delivery address, and check **Apply tax to shipping too** |
-| Total says `ship not shown` | eBay didn't display a shipping cost on that listing; the total excludes shipping and the card warns you |
+| Figure says `subtotal` | eBay didn't display a shipping cost; the numeric figure is an estimated subtotal, and shipping plus tax on shipping are excluded and clearly marked in the math and warning |
 | I want to see eBay's original price | Switch Display to **Add the total near the price (keep original)** |
 | Totals overlap in a carousel or look too small | The boxes now wrap inside each listing; open the floating ⚙ and adjust **Listing text size %** if you want a different size |
 | Settings didn't carry over from v0.0.4 | Your old tax rate is migrated automatically; display mode resets to the new default (`replace`) — change it in the panel if you prefer `badge` |
@@ -197,8 +201,8 @@ node test.mjs
 ```
 
 Also confirm zero double spaces, trailing whitespace, and tabs in
-`ebay-true-total.user.js`. Current status: **192/192** behavioral checks across
-**32 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
+`ebay-true-total.user.js`. Current status: **210/210** behavioral checks across
+**34 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
 full architecture and bug history.
 
 ## License

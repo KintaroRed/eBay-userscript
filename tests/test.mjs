@@ -157,12 +157,14 @@ console.log('\n=== 3. item page: shipping genuinely unknown ("See details" and n
   const { w } = boot(MODERN('US $100.00', 'See details'), 'https://www.ebay.com/itm/555555555', { mode: 'badge' });
   await sleep(900);
   const t = badgeText(w);
-  check('total is $107.75 (price + tax only)', t.includes('$107.75'), `-> "${t}"`);
-  check('warns the total excludes shipping', t.includes('excludes it'), `-> "${t}"`);
+  check('figure is labeled as a $107.75 subtotal', t.includes('Estimated subtotal') && t.includes('$107.75 subtotal'), `-> "${t}"`);
+  check('warns that shipping and its tax are excluded', t.includes('subtotal excludes it') && t.includes('tax on shipping is also excluded'), `-> "${t}"`);
+  check('unknown shipping math uses only the item tax base', t.includes('$100.00 item + $7.75 tax (7.75% of item) = $107.75 subtotal') && t.includes('shipping not shown (excluded)'), `-> "${t}"`);
+  check('item tooltip excludes unknown shipping and its tax', badge(w).title.includes('shipping and tax on shipping are excluded') && !badge(w).title.includes('= $107.75 subtotal +'), `-> ${badge(w).title}`);
   w.document.body.appendChild(w.document.createElement('div'));
   await sleep(800);
   const t2 = badgeText(w);
-  check('re-render keeps $107.75 (no self-read feedback loop)', t2.includes('$107.75') && !t2.includes('$100.00 shipping'), `-> "${t2}"`);
+  check('re-render keeps the marked subtotal (no self-read feedback loop)', t2.includes('$107.75 subtotal') && !t2.includes('$100.00 shipping'), `-> "${t2}"`);
   w.close();
 }
 
@@ -222,7 +224,8 @@ console.log('\n=== 6. search results: every card gets a total ===');
   check('card 1 shows the math under the total', cardMathText(w, 0).includes('$24.99') && cardMathText(w, 0).includes('$5.99 ship'), `-> "${cardMathText(w, 0)}"`);
   check('card 1 used the real price, not "Trending at $29.99"', !texts[0].includes('29.99') && !texts[0].includes('34.60'));
   check('card 2: free shipping, $12.50 -> $13.47', texts[1] === '$13.47', `-> "${texts[1]}"`);
-  check('card 3: unknown shipping says so', texts[2] === '$215.50' && cardMathText(w, 2).includes('ship not shown'), `-> "${texts[2]}" / "${cardMathText(w, 2)}"`);
+  check('card 3: unknown shipping produces a marked subtotal', texts[2] === '$215.50 subtotal' && cardMathText(w, 2) === '$200.00 + $15.50 tax (item only) = $215.50 subtotal; shipping not shown (excluded)', `-> "${texts[2]}" / "${cardMathText(w, 2)}"`);
+  check('card 3 tooltip excludes unknown shipping and its tax', cards(w)[2].title.includes('shipping and tax on shipping are excluded') && !cards(w)[2].title.includes('= $215.50 subtotal +'), `-> ${cards(w)[2].title}`);
   check('compact total sits right after the price', compacts(w)[0].previousElementSibling === w.document.querySelectorAll('.s-item__price')[0]);
   w.document.body.appendChild(w.document.createElement('div'));
   await sleep(700);
@@ -338,8 +341,8 @@ console.log('\n=== 14. promo "free shipping on orders over $150" must not fake a
   const txt = compactTexts(w)[0];
   const math = cardMathText(w, 0);
   check('promo not read as free shipping', !math.includes('free ship'), `-> "${math}"`);
-  check('total is $86.20 (no fake $150 charge either)', txt === '$86.20', `-> "${txt}"`);
-  check('falls back to "shipping not shown"', math.includes('ship not shown'), `-> "${math}"`);
+  check('subtotal is $86.20 with shipping marked not shown (no fake $150 charge)', txt === '$86.20 subtotal', `-> "${txt}"`);
+  check('falls back to "shipping not shown"', math === '$80.00 + $6.20 tax (item only) = $86.20 subtotal; shipping not shown (excluded)', `-> "${math}"`);
   w.close();
 }
 
@@ -909,6 +912,74 @@ console.log('\n=== 32. custom theme also styles the item-page badge ===');
   check('item badge uses custom colors and gradient', badge(w).style.getPropertyValue('--ebtt-item-total') === '#123456' && badge(w).style.getPropertyValue('--ebtt-item-background').includes('#111111') && badge(w).style.getPropertyValue('--ebtt-item-background').includes('#000000'));
   check('item badge total remains accurate', badgeText(w).includes('$26.94'), `-> ${badgeText(w)}`);
   w.close();
+}
+
+console.log('\n=== 33. dark mode compatibility adds a light outer edge and persists ===');
+{
+  const { w, store } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=dark-mode', {});
+  await sleep(1000);
+  const initial = cards(w)[0];
+  check('dark mode is off by default', !initial.classList.contains('ebtt-dark-compatible') && initial.style.getPropertyValue('--ebtt-outer-shadow') === 'none');
+  w.document.getElementById('ebtt-floating-gear').click();
+  const panel = w.document.getElementById('ebtt-panel');
+  const toggle = panel.querySelector('[data-role="darkMode"]');
+  check('dark mode toggle is available and starts off', !!toggle && toggle.checked === false);
+  toggle.checked = true;
+  toggle.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  const darkCard = cards(w)[0];
+  check('dark mode toggle saves to v2 settings', store.get(SK).darkMode === true, `-> ${store.get(SK).darkMode}`);
+  check('light outer ring and glow apply to listing boxes', darkCard.classList.contains('ebtt-dark-compatible') && darkCard.style.getPropertyValue('--ebtt-outer-edge') === '#f8fafc' && darkCard.style.getPropertyValue('--ebtt-outer-shadow').includes('255,255,255'), `-> ${darkCard.style.getPropertyValue('--ebtt-outer-shadow')}`);
+  check('dark mode does not change the calculated total', compactTexts(w)[0] === '$33.38');
+  const persisted = store.get(SK);
+  w.close();
+
+  const second = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=dark-mode', persisted);
+  await sleep(1000);
+  const persistedCard = cards(second.w)[0];
+  check('dark mode persists across a new page boot', persistedCard.classList.contains('ebtt-dark-compatible') && persistedCard.style.getPropertyValue('--ebtt-outer-edge') === '#f8fafc');
+  second.w.document.getElementById('ebtt-floating-gear').click();
+  const secondPanel = second.w.document.getElementById('ebtt-panel');
+  check('dark mode control re-syncs from persisted settings', secondPanel.querySelector('[data-role="darkMode"]').checked === true);
+  secondPanel.querySelector('[data-role="reset"]').click();
+  await sleep(800);
+  check('reset disables dark mode and removes the outer ring', second.store.get(SK).darkMode === false && !cards(second.w)[0].classList.contains('ebtt-dark-compatible') && cards(second.w)[0].style.getPropertyValue('--ebtt-outer-shadow') === 'none');
+  second.w.close();
+
+  const item = boot(MODERN('US $20.00', 'US $5.00'), 'https://www.ebay.com/itm/920000001', { darkMode: true });
+  await sleep(1000);
+  check('item-page badge gets the same light outer edge', badge(item.w).classList.contains('ebtt-dark-compatible') && badge(item.w).style.getPropertyValue('--ebtt-outer-shadow').includes('255,255,255'));
+  check('dark mode leaves the item total accurate', badgeText(item.w).includes('$26.94'), `-> ${badgeText(item.w)}`);
+  item.w.close();
+}
+
+console.log('\n=== 34. unknown shipping calculation remains an explicit subtotal ===');
+{
+  const noShippingTax = boot(MODERN('US $100.00', 'See details'), 'https://www.ebay.com/itm/930000001', {
+    mode: 'badge', taxShipping: false,
+  });
+  await sleep(1000);
+  const noShippingTaxText = badgeText(noShippingTax.w);
+  check('unknown shipping with taxable-shipping off keeps item-only tax', noShippingTaxText.includes('$107.75 subtotal') && noShippingTaxText.includes('$7.75 tax (7.75% of item)') && !noShippingTaxText.includes('item + shipping'), `-> ${noShippingTaxText}`);
+  check('unknown shipping tooltip does not add an unknown tax operand', noShippingTax.w.document.getElementById('ebtt-badge').title.includes('shipping and tax on shipping are excluded') && !noShippingTax.w.document.getElementById('ebtt-badge').title.includes('= $107.75 subtotal +'));
+  noShippingTax.w.close();
+
+  const zeroTax = boot(MODERN('US $100.00', 'Shipping not specified'), 'https://www.ebay.com/itm/930000002', {
+    mode: 'badge', taxRate: 0,
+  });
+  await sleep(1000);
+  const zeroTaxBadge = zeroTax.w.document.getElementById('ebtt-badge');
+  check('zero tax keeps the exact item subtotal and omits a tax operand', zeroTaxBadge.querySelector('.ebtt-math').textContent === '$100.00 item = $100.00 subtotal; shipping not shown (excluded)' && !zeroTaxBadge.textContent.includes('$0.00 tax'), `-> ${zeroTaxBadge.textContent}`);
+  check('zero tax warning does not mention an excluded shipping-tax amount', !zeroTaxBadge.textContent.includes('tax on shipping is also excluded') && zeroTaxBadge.title.includes('shipping is excluded because it is not shown'), `-> ${zeroTaxBadge.title}`);
+  zeroTax.w.close();
+
+  const knownShipping = boot(MODERN('US $100.00', 'US $10.00 shipping'), 'https://www.ebay.com/itm/930000003', {
+    mode: 'badge', taxShipping: false,
+  });
+  await sleep(1000);
+  const knownShippingText = badgeText(knownShipping.w);
+  check('known shipping still adds shipping without taxing it when disabled', knownShippingText.includes('$117.75') && knownShippingText.includes('$7.75 tax (7.75% of item)') && !knownShippingText.includes('item + shipping'), `-> ${knownShippingText}`);
+  knownShipping.w.close();
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
