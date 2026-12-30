@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name eBay True Total — Price + Shipping + Estimated Tax
 // @namespace ebay-true-total
-// @version 0.0.11
+// @version 0.0.12
 // @description Shows the real bottom-line cost (item price + shipping + estimated sales tax) everywhere on eBay: item pages, search results, category and store pages, home page tiles. Defaults to replacing the price with the total; can also show it next to the price. Each listing gets a green box with the total and the math beneath it; listings are found generically, so the home page and future layouts work too. Replacement is self-healing, so prices never vanish while eBay re-renders. Settings persist across pages. Tax rate is editable in-page.
 // @author you
 // @license MIT
@@ -410,6 +410,8 @@
   const SHIP_LABEL_RE = /^(shipping|postage|delivery|dispatch|versand|livraison|expédition|spedizione|consegna|entrega|envoi|porto|verzending|wysyłka|dostawa)\b/i;
   const SHIP_WORD_RE = /(shipping|postage|delivery|dispatch|versand|livraison|expédition|spedizione|consegna|entrega|envoi|porto|verzending|wysyłka|dostawa)/i;
   const FREE_RE = /\b(free|kostenlos|gratis|gratuit|gratuita|gratuito|kostenloser)\b/i;
+  const FREE_SHIPPING_RE = /\bfree\s+(?:(?:standard|tracked|economy|express|priority|local|international|domestic)\s+)?(?:shipping|delivery|postage)\b/i;
+  // Pickup is an alternative fulfillment method, never a shipping cost.
   const PICKUP_RE = /\b(local pickup|pickup only|collection in person|nur abholung|retrait|solo ritiro|recogida)\b/i;
   const UNKNOWN_RE = /(not specified|not shown|unavailable|see details|calculate|calculated|varies|checkout|contact the seller|may not ship|cannot ship|does not ship)/i;
   const PROMO_CONDITION_RE = /\bover\b|\borders?\b|\bminimum\b/i;
@@ -545,9 +547,9 @@
   }
 
   /* Turn a shipping snippet into one of:
-   * { value: number, free?, pickup? } -> known cost (0 for free/pickup)
+   * { value: number, free? } -> known shipping cost (0 for free shipping)
    * { value: null, unknown: true } -> cost not shown on the listing
-   * null -> snippet is not about shipping cost
+   * null -> not a shipping cost, including a pickup-only fulfillment row
    *
    * Precedence matters: real eBay rows read
    * "US $5.49 Economy Shipping. See details for shipping", so a concrete
@@ -566,8 +568,22 @@
     const hasWord = SHIP_WORD_RE.test(t);
     const hasMoney = MONEY_MARKER_RE.test(t);
     const isFree = FREE_RE.test(t);
+    const isPickup = PICKUP_RE.test(t);
+    const hasOrderPromo = /\borders?\b|\bminimum\b|\bover\s*(?:[A-Z]{2}\s*)?[$£€¥]/i.test(t);
 
-    if (PICKUP_RE.test(t)) return { value: 0, pickup: true, raw: t };
+    // A combined pickup/shipping row can contain shipping information. Use a
+    // real amount or explicit free shipping before an unknown result, but never
+    // mistake a promotional threshold or free pickup for the shipping cost.
+    if (isPickup && hasWord) {
+      if (hasOrderPromo) return null;
+      if (hasMoney) {
+        const shippingValue = parseMoney(t);
+        if (shippingValue !== null) return { value: shippingValue, free: shippingValue === 0, raw: t };
+      }
+      if (isFree && FREE_SHIPPING_RE.test(t)) return { value: 0, free: true, raw: t };
+      if (UNKNOWN_RE.test(t)) return { value: null, unknown: true, raw: t };
+    }
+    if (isPickup) return null;
     if (requireWord && !hasWord) return null;
 
     if (isFree) {
@@ -629,11 +645,22 @@
       const t = textOf(el);
       if (!t || t.length > 90) continue;
       if (/return/i.test(t) && !MONEY_MARKER_RE.test(t) && !FREE_RE.test(t)) continue;
-      if (!SHIP_WORD_RE.test(t) && !PICKUP_RE.test(t)) continue;
+      if (!SHIP_WORD_RE.test(t)) continue;
       out.push(t);
       seen += 1;
     }
     return out;
+  }
+
+  // Rank known shipping above an explicitly unknown result. Pickup-only rows
+  // are ignored by the parser because pickup is not a shipping cost.
+  function shippingPriority(ship) {
+    if (!ship) return -1;
+    return ship.value === null ? 1 : 2;
+  }
+
+  function preferShipping(candidate, current) {
+    return shippingPriority(candidate) > shippingPriority(current) ? candidate : current;
   }
 
   /* Find the shipping cost within a scope (the whole document for item pages,
@@ -1029,8 +1056,7 @@
 
     const parts = [money(state.price.value) + ' item'];
     if (!shippingUnknown) {
-      if (state.pickup) parts.push('local pickup');
-      else if (state.shipValue === 0) parts.push('free shipping');
+      if (state.shipValue === 0) parts.push('free shipping');
       else parts.push(money(state.shipValue) + ' shipping');
     }
     if (settings.taxRate > 0) {
@@ -1275,7 +1301,6 @@
     return [
       settingsKey(), currency, price.value,
       ship ? ship.value : null,
-      ship ? !!ship.pickup : false,
       ship ? !!ship.unknown : true,
     ].join('|');
   }
@@ -1332,12 +1357,15 @@
     let boxes;
     try { boxes = document.querySelectorAll(BUYBOX_SELECTORS); } catch { boxes = []; }
     for (const box of boxes) {
-      ship = findShippingIn(box, { generic: true });
-      if (ship) break;
+      ship = preferShipping(findShippingIn(box, { generic: true }), ship);
+      if (shippingPriority(ship) >= 2) break;
     }
-    if (!ship) ship = findShippingIn(document, { generic: true, skipCards: true });
+    // An unknown or pickup-only row in the buy box must not hide tracked
+    // shipping elsewhere on the item page. Search until a real cost is found.
+    if (shippingPriority(ship) < 2) {
+      ship = preferShipping(findShippingIn(document, { generic: true, skipCards: true }), ship);
+    }
     const shipValue = ship && typeof ship.value === 'number' ? ship.value : null;
-    const pickup = !!(ship && ship.pickup);
     const shippingUnknown = shipValue === null;
     const currency = detectCurrency([price.text, ship ? ship.raw : '', document.title]);
 
@@ -1350,7 +1378,7 @@
     UI.sig = sig;
 
     const { tax, total } = computeTotals(price.value, shipValue);
-    const state = { price, shipValue, pickup, shippingUnknown, tax, total, currency };
+    const state = { price, shipValue, shippingUnknown, tax, total, currency };
     const rec = newRecord();
 
     // Both modes place the card in the price's position; replace mode also
@@ -1471,7 +1499,6 @@
 
     const ship = findShippingIn(container, { generic: true });
     const shipValue = ship && typeof ship.value === 'number' ? ship.value : null;
-    const pickup = !!(ship && ship.pickup);
     const shippingUnknown = shipValue === null;
     const currency = detectCurrency([price.text, ship ? ship.raw : '']);
 
@@ -1484,7 +1511,7 @@
 
     const money = (v) => formatMoney(v, currency);
     const { tax, total } = computeTotals(price.value, shipValue);
-    const state = { price, shipValue, pickup, shippingUnknown, tax, total, currency };
+    const state = { price, shipValue, shippingUnknown, tax, total, currency };
     const rec = newRecord();
     const tip = breakdownTip(price, money, state);
 

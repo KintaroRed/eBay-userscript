@@ -61,7 +61,7 @@ tax     = (price + (shipping if "tax shipping" is on else 0)) × taxRate / 100
 total   = price + shipping + tax
 ```
 
-- **Free shipping** or **local pickup** → shipping counted as `$0`.
+- **Free shipping** → shipping counted as `$0`. **Local pickup is not treated as a shipping cost**; a displayed tracked-shipping amount is always used, and pickup-only listings use the labeled subtotal behavior when no shipping amount is readable.
 - **Shipping not shown on the listing** → the numeric figure is labeled as a
   subtotal. The math line uses only the item price and item-only tax, then says
   `shipping not shown (excluded)`; item pages also warn that shipping and tax on
@@ -178,6 +178,7 @@ from the eBay DOM you're already viewing.
 |---|---|
 | Nothing changes on eBay | Make sure Tampermonkey is enabled (not paused) and the script is enabled in its dashboard; check that you're on a supported `ebay.*` domain |
 | Totals look slightly off from checkout | Update **Sales-tax rate %** to the combined rate for your delivery address, and check **Apply tax to shipping too** |
+| Total uses local pickup | Pickup is not used as a `$0` shipping cost; the calculation uses price + displayed shipping + tax, or a labeled subtotal when shipping is unknown |
 | Figure says `subtotal` | eBay didn't display a shipping cost; the numeric figure is an estimated subtotal, and shipping plus tax on shipping are excluded and clearly marked in the math and warning |
 | I want to see eBay's original price | Switch Display to **Add the total near the price (keep original)** |
 | Totals overlap in a carousel or look too small | The boxes now wrap inside each listing; open the floating ⚙ and adjust **Listing text size %** if you want a different size |
@@ -201,8 +202,8 @@ node test.mjs
 ```
 
 Also confirm zero double spaces, trailing whitespace, and tabs in
-`ebay-true-total.user.js`. Current status: **210/210** behavioral checks across
-**34 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
+`ebay-true-total.user.js`. Current status: **218/218** behavioral checks across
+**35 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
 full architecture and bug history.
 
 ## License
