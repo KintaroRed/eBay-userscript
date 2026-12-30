@@ -179,9 +179,9 @@
       </nav>
       <div class="hero" id="top">
         <div>
-          <span class="tag">Tampermonkey userscript · v0.0.9 · Free &amp; open source</span>
+          <span class="tag">Tampermonkey userscript · v0.0.10 · Free &amp; open source</span>
           <h1>Know what an eBay listing <em>really</em> costs.</h1>
-          <p class="lede">eBay shows the price here, shipping there, and sales tax only at checkout. This script adds them up and puts one clear total on every listing — item pages, search results, category and store pages, and home tiles. Green is the default, with optional colors, gradients, and fonts.</p>
+          <p class="lede">eBay shows the price here, shipping there, and sales tax only at checkout. This script adds them up and puts one clear total on every listing — item pages, search results, category and store pages, and home tiles. Green is the default, with preset and custom colors, gradients, and fonts.</p>
           <div class="cta-row">
             <a class="btn btn-primary" href="https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js" download="ebay-true-total.user.js">⬇ Download userscript</a>
             <a class="btn btn-ghost" href="https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js">Install with Tampermonkey</a>
@@ -218,9 +218,9 @@
           <div class="card"><div class="icon">➕</div><h3>Price + shipping + estimated tax</h3><p>Free shipping and local pickup count as $0. When shipping isn't listed, the total excludes it and says <code>+ ship not shown</code> so you're never misled.</p></div>
           <div class="card"><div class="icon">🔁</div><h3>Replace or keep eBay's price</h3><p>Default <strong>Replace</strong> puts the green box exactly where the price was. Prefer both? Switch to <strong>Badge</strong> to keep the original price visible beside it.</p></div>
           <div class="card"><div class="icon">⚙️</div><h3>Your tax rate, editable in-page</h3><p>Defaults to 7.75% (San Diego, CA combined). Enter the combined rate for your delivery address in the settings panel and choose whether shipping is taxable.</p></div>
-          <div class="card"><div class="icon">🎨</div><h3>Colors, gradients, and fonts</h3><p>Choose green, blue, purple, orange, or pink, enable gradient backgrounds, and pick a system, sans, serif, or monospace font. Themes save with your other settings.</p></div>
+          <div class="card"><div class="icon">🎨</div><h3>Colors, gradients, and fonts</h3><p>Choose green, blue, purple, orange, pink, a red/black gradient, or Custom colors, enable gradient backgrounds, and pick a system, sans, serif, or monospace font. Themes save with your other settings.</p></div>
           <div class="card"><div class="icon">💾</div><h3>Settings stay saved</h3><p>Changes save automatically and persist across pages and visits via Tampermonkey storage, with a localStorage mirror and migration from older versions.</p></div>
-          <div class="card"><div class="icon">🛡️</div><h3>Self-healing, no flashing</h3><p>In Replace mode the original price is hidden only while our box exists (CSS <code>:has()</code> guard). If eBay re-renders and removes the box, the price reappears automatically instead of vanishing.</p></div>
+          <div class="card"><div class="icon">🛡️</div><h3>Self-healing, no flashing</h3><p>In Replace mode the original price is hidden only while our box exists (CSS <code>:has()</code> guard). If eBay re-renders and removes the box, the price reappears automatically instead of vanishing. Duplicate item links and React tile moves are cleaned up so each physical listing keeps one card.</p></div>
         </div>
       </div>
     </section>
@@ -251,8 +251,9 @@
             <tr><td>Show the true total on listings</td><td>On</td><td>Master switch — turn off to see eBay exactly as it was.</td></tr>
             <tr><td>Display</td><td>Replace the price with the total</td><td><strong>Replace</strong> puts the green box in the price's exact position; <strong>Add near the price</strong> keeps eBay's price and adds a badge beside it.</td></tr>
             <tr><td>Listing text size %</td><td>200 (roughly double)</td><td>Scales listing totals and math from 100% to 300%. The boxes wrap inside each listing so adjacent carousel tiles do not overlap.</td></tr>
-            <tr><td>Theme color</td><td>Green</td><td>Choose green, blue, purple, orange, or pink for listing boxes and item-page totals.</td></tr>
-            <tr><td>Gradient backgrounds</td><td>Off</td><td>Uses a soft two-color gradient instead of a solid background.</td></tr>
+            <tr><td>Theme color</td><td>Green</td><td>Choose green, blue, purple, orange, pink, a red/black gradient, or Custom for listing boxes and item-page totals.</td></tr>
+            <tr><td>Custom colors</td><td>Green defaults</td><td>In Custom mode, choose the total, background, gradient end, border, and math text colors.</td></tr>
+            <tr><td>Gradient backgrounds</td><td>Off</td><td>Uses a soft two-color gradient instead of a solid background; the red/black preset is always a gradient.</td></tr>
             <tr><td>Font</td><td>eBay / system</td><td>Choose system, Arial/Helvetica, Georgia/serif, or Courier/monospace.</td></tr>
             <tr><td>Sales-tax rate %</td><td>7.75 (San Diego, CA)</td><td>Combined tax rate for your delivery address (0–30). Set to 0 to hide the tax line.</td></tr>
             <tr><td>Apply tax to shipping too</td><td>On</td><td>Most US states tax shipping. Turn off if yours doesn't.</td></tr>
@@ -305,7 +306,7 @@
         </details>
         <details>
           <summary>How do I change the colors, gradients, or fonts?</summary>
-          <p>Open the floating ⚙, choose a <strong>Theme color</strong>, enable <strong>Use gradient backgrounds</strong> if you want one, and select a <strong>Font</strong>. The default green, solid, system-font look is restored with Reset defaults.</p>
+          <p>Open the floating ⚙, choose a <strong>Theme color</strong>, enable <strong>Use gradient backgrounds</strong> if you want one, and select a <strong>Font</strong>. Choose <strong>Custom</strong> to reveal color pickers for the total, background, gradient end, border, and math text. The default green, solid, system-font look is restored with Reset defaults.</p>
         </details>
         <details>
           <summary>Can I make the totals bigger or fix overlapping carousel boxes?</summary>
@@ -334,7 +335,7 @@
 
   <footer>
     <div class="wrap">
-      <p><strong>eBay True Total</strong> · v0.0.9 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
+      <p><strong>eBay True Total</strong> · v0.0.10 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
       <p>Estimates only — eBay calculates actual sales tax at checkout from your delivery address. Not affiliated with eBay Inc.</p>
     </div>
   </footer>

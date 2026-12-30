@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name eBay True Total — Price + Shipping + Estimated Tax
 // @namespace ebay-true-total
-// @version 0.0.9
+// @version 0.0.10
 // @description Shows the real bottom-line cost (item price + shipping + estimated sales tax) everywhere on eBay: item pages, search results, category and store pages, home page tiles. Defaults to replacing the price with the total; can also show it next to the price. Each listing gets a green box with the total and the math beneath it; listings are found generically, so the home page and future layouts work too. Replacement is self-healing, so prices never vanish while eBay re-renders. Settings persist across pages. Tax rate is editable in-page.
 // @author you
 // @license MIT
@@ -77,8 +77,13 @@
     taxShipping: true, // true = shipping is taxable too (most US states)
     showBreakdown: true, // show the math under the item-page total
     textScale: 2, // listing total text size multiplier (200% = roughly double)
-    themeColor: 'green', // green, blue, purple, orange, or pink
+    themeColor: 'green', // green, blue, purple, orange, pink, red, or custom
     gradient: false, // use a soft gradient instead of a solid background
+    customColor: '#0b7a3c', // Custom theme: total text / accent color
+    customBackground: '#e8f7ee', // Custom theme: background color
+    customBackgroundEnd: '#d9f2e3', // Custom theme: gradient end color
+    customBorder: '#b7e2c6', // Custom theme: border color
+    customMath: '#4b5563', // Custom theme: math text color
     fontFamily: 'system', // system, sans, serif, or mono
   };
 
@@ -116,6 +121,7 @@
   function applyAdoptedSettings(stored) {
     settings = Object.assign({}, DEFAULTS, stored);
     writeLocal(SK, settings);
+    if (typeof UI.syncPanel === 'function') UI.syncPanel();
     teardownAll();
     run();
   }
@@ -197,6 +203,8 @@
     return [
       settings.taxRate, settings.taxShipping, settings.mode, settings.showBreakdown,
       cardTextScale(), settings.themeColor, settings.gradient, settings.fontFamily,
+      settings.customColor, settings.customBackground, settings.customBackgroundEnd,
+      settings.customBorder, settings.customMath,
     ].join('|');
   }
 
@@ -415,6 +423,20 @@
       return el.getAttribute('content') || el.getAttribute('data-price') || '';
     }
     return '';
+  }
+
+  // Generic unit discovery must not grow when our own total is inserted.
+  // Measure the eBay text without our UI so a rerender keeps the same boundary.
+  function unitTextLength(el) {
+    const length = textOf(el).length;
+    try {
+      if (!el.querySelector('[data-ebtt], #ebtt-panel')) return length;
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('[data-ebtt], #ebtt-panel').forEach((n) => n.remove());
+      return textOf(clone).length;
+    } catch {
+      return length;
+    }
   }
 
   // Text of a price element with struck-through "was" prices removed, and with
@@ -676,6 +698,11 @@
       accent: '#9d174d', background: '#fdf2f8', backgroundEnd: '#fce7f3',
       border: '#f5b7d0', math: '#4b5563',
     },
+    red: {
+      accent: '#f87171', background: '#7f1d1d', backgroundEnd: '#000000',
+      border: '#991b1b', math: '#f3f4f6', itemAccent: '#ef4444',
+      forceGradient: true,
+    },
   };
 
   const FONT_OPTIONS = {
@@ -686,21 +713,38 @@
   };
 
   function themeKey() {
-    return Object.prototype.hasOwnProperty.call(THEMES, settings.themeColor) ? settings.themeColor : 'green';
+    const requested = settings.themeColor === 'redBlack' ? 'red' : settings.themeColor;
+    if (requested === 'custom') return 'custom';
+    return Object.prototype.hasOwnProperty.call(THEMES, requested) ? requested : 'green';
   }
 
   function fontKey() {
     return Object.prototype.hasOwnProperty.call(FONT_OPTIONS, settings.fontFamily) ? settings.fontFamily : 'system';
   }
 
+  function colorValue(value, fallback) {
+    return typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)
+      ? value : fallback;
+  }
+
+  function customTheme() {
+    return {
+      accent: colorValue(settings.customColor, DEFAULTS.customColor),
+      background: colorValue(settings.customBackground, DEFAULTS.customBackground),
+      backgroundEnd: colorValue(settings.customBackgroundEnd, DEFAULTS.customBackgroundEnd),
+      border: colorValue(settings.customBorder, DEFAULTS.customBorder),
+      math: colorValue(settings.customMath, DEFAULTS.customMath),
+    };
+  }
+
   function themeBackground(theme) {
-    if (!settings.gradient) return theme.background;
+    if (!theme.forceGradient && !settings.gradient) return theme.background;
     return 'linear-gradient(135deg, ' + theme.background + ' 0%, ' + theme.backgroundEnd + ' 100%)';
   }
 
   function applyTheme(el, item) {
     const key = themeKey();
-    const theme = THEMES[key];
+    const theme = key === 'custom' ? customTheme() : THEMES[key];
     el.style.setProperty('--ebtt-font', FONT_OPTIONS[fontKey()]);
     el.style.setProperty('--ebtt-accent', theme.accent);
     el.style.setProperty('--ebtt-math-color', theme.math);
@@ -856,6 +900,11 @@
       #ebtt-panel .ebtt-p-stack { display: block; margin: 10px 0; }
       #ebtt-panel .ebtt-p-stack select { display: block; width: 100%; margin-top: 4px; }
       #ebtt-panel input[type="number"] { width: 76px; margin-left: auto; }
+      #ebtt-panel input[type="color"] {
+        width: 42px; height: 28px; padding: 0; margin-left: auto;
+        border: 1px solid #b9c6dd; border-radius: 5px; background: #fff; cursor: pointer;
+      }
+      #ebtt-panel .ebtt-p-custom[hidden] { display: none; }
       #ebtt-panel select, #ebtt-panel input { font: inherit; color: inherit; }
       #ebtt-panel .ebtt-p-note {
         margin: 10px 0 0; padding: 8px 10px;
@@ -911,8 +960,8 @@
     rec.classes.push({ el, cls });
   }
 
-  function recordAlive(rec) {
-    return !!(rec && rec.nodes.length && rec.nodes.every((n) => n.isConnected));
+  function recordAlive(rec, root) {
+    return !!(rec && rec.nodes.length && rec.nodes.every((n) => n.isConnected && (!root || root.contains(n))));
   }
 
   // Every listing gets the same obvious treatment: a green box showing the
@@ -1032,8 +1081,17 @@
       '<option value="purple">Purple</option>',
       '<option value="orange">Orange</option>',
       '<option value="pink">Pink</option>',
+      '<option value="red">Red / Black gradient</option>',
+      '<option value="custom">Custom</option>',
       '</select>',
       '</label>',
+      '<div class="ebtt-p-custom" data-role="custom-colors" hidden>',
+      '<label class="ebtt-p-row">Custom total color<input type="color" data-role="customColor"></label>',
+      '<label class="ebtt-p-row">Custom background<input type="color" data-role="customBackground"></label>',
+      '<label class="ebtt-p-row">Custom gradient end<input type="color" data-role="customBackgroundEnd"></label>',
+      '<label class="ebtt-p-row">Custom border<input type="color" data-role="customBorder"></label>',
+      '<label class="ebtt-p-row">Custom math text<input type="color" data-role="customMath"></label>',
+      '</div>',
       '<label class="ebtt-p-row"><input type="checkbox" data-role="gradient"> Use gradient backgrounds</label>',
       '<label class="ebtt-p-stack">Font',
       '<select data-role="font">',
@@ -1059,6 +1117,8 @@
     const enabled = q('enabled');
     const mode = q('mode');
     const theme = q('theme');
+    const customColors = q('custom-colors');
+    const customRoles = ['customColor', 'customBackground', 'customBackgroundEnd', 'customBorder', 'customMath'];
     const gradient = q('gradient');
     const font = q('font');
     const scale = q('scale');
@@ -1081,6 +1141,10 @@
       enabled.checked = !!settings.enabled;
       mode.value = settings.mode;
       theme.value = themeKey();
+      customColors.hidden = themeKey() !== 'custom';
+      customRoles.forEach((role) => {
+        q(role).value = colorValue(settings[role], DEFAULTS[role]);
+      });
       gradient.checked = !!settings.gradient;
       font.value = fontKey();
       scale.value = String(Math.round(cardTextScale() * 100));
@@ -1097,7 +1161,24 @@
 
     enabled.addEventListener('change', () => { saveSettings({ enabled: enabled.checked }); flashSaved(); refresh(); });
     mode.addEventListener('change', () => { saveSettings({ mode: mode.value }); flashSaved(); refresh(); });
-    theme.addEventListener('change', () => { saveSettings({ themeColor: theme.value }); flashSaved(); refresh(); });
+    theme.addEventListener('change', () => {
+      saveSettings({ themeColor: theme.value });
+      syncToPanel();
+      flashSaved();
+      refresh();
+    });
+    customRoles.forEach((role) => {
+      const input = q(role);
+      const saveCustom = () => {
+        const value = colorValue(input.value, DEFAULTS[role]);
+        input.value = value;
+        saveSettings({ [role]: value });
+        flashSaved();
+        refresh();
+      };
+      input.addEventListener('input', saveCustom);
+      input.addEventListener('change', saveCustom);
+    });
     gradient.addEventListener('change', () => { saveSettings({ gradient: gradient.checked }); flashSaved(); refresh(); });
     font.addEventListener('change', () => { saveSettings({ fontFamily: font.value }); flashSaved(); refresh(); });
     scale.addEventListener('change', () => {
@@ -1231,7 +1312,7 @@
     if (shouldDeferFirstRender('item', shippingUnknown, !!UI.rec)) return;
 
     const sig = unitSig(price, ship, currency) + '|item';
-    if (sig === UI.sig && recordAlive(UI.rec)) return;
+    if (sig === UI.sig && UI.priceEl === price.el && recordAlive(UI.rec)) return;
 
     if (UI.rec) undoRecord(UI.rec);
     UI.sig = sig;
@@ -1250,13 +1331,18 @@
 
   const ANCHOR_UNIT_CACHE = new WeakMap();
 
+  function itemHrefKey(href) {
+    const match = String(href || '').match(/\/itm\/(\d+)/i);
+    return match ? match[1] : String(href || '').split('?')[0];
+  }
+
   function distinctItemHrefs(el) {
     let anchors;
     try { anchors = el.querySelectorAll('a[href*="/itm/"]'); } catch { return 2; }
     const seen = new Set();
     let scanned = 0;
     for (const a of anchors) {
-      const href = (a.getAttribute('href') || '').split('?')[0];
+      const href = itemHrefKey(a.getAttribute('href'));
       if (href) seen.add(href);
       scanned += 1;
       if (seen.size > 1 || scanned > 60) break;
@@ -1264,16 +1350,35 @@
     return seen.size;
   }
 
+  function likelyListingBoundary(el) {
+    if (el.tagName === 'A') return false;
+    if (el.matches('li')) return true;
+    const label = String(el.className || '') + ' ' + (el.getAttribute('data-testid') || '');
+    return /(?:^|[\s_-])(?:tile|slide)(?:$|[\s_-])/i.test(label);
+  }
+
   // Walk up from a listing link to the smallest region that is still one
-  // listing: stop before the text gets long or a second item link appears.
+  // listing: stop at a likely tile boundary, before the text gets long, or
+  // when a second item ID appears.
   function genericUnitFor(anchor) {
     const cached = ANCHOR_UNIT_CACHE.get(anchor);
-    if (cached && cached.isConnected) return cached;
+    if (cached && cached.isConnected && cached.contains(anchor)) return cached;
     let el = anchor;
     let best = null;
     for (let depth = 0; el && depth < 8; depth += 1) {
-      if (textOf(el).length > 320) break;
-      if (distinctItemHrefs(el) > 1) break;
+      const distinct = distinctItemHrefs(el);
+      if (distinct > 1) break;
+      if (likelyListingBoundary(el) && findCardPrice(el)) {
+        best = el;
+        break;
+      }
+      if (unitTextLength(el) > 320) {
+        // Long titles and duplicate image/title links must not split one listing
+        // into several units. Never cross into a container with another item ID.
+        const links = el.querySelectorAll('a[href*="/itm/"]');
+        if (distinct === 1 && links.length > 1) best = el;
+        break;
+      }
       best = el;
       el = el.parentElement;
     }
@@ -1296,7 +1401,13 @@
       if (units.indexOf(unit) === -1) units.push(unit);
       if (units.length >= limit) break;
     }
-    return units;
+    // A listing can have nested units when its image and title links use
+    // different URL forms. Keep the outer single-listing unit so it is rendered
+    // once, while leaving genuinely separate carousel items untouched.
+    return units.filter((unit, index) => !units.some((other, otherIndex) => {
+      if (index === otherIndex || other === unit || !other.contains(unit)) return false;
+      return distinctItemHrefs(other) <= 1;
+    }));
   }
 
   function collectCardContainers() {
@@ -1335,7 +1446,7 @@
     if (shouldDeferFirstRender(container, shippingUnknown, !!cached)) return;
 
     const sig = unitSig(price, ship, currency);
-    if (cached && cached.sig === sig && recordAlive(cached.rec)) return;
+    if (cached && cached.sig === sig && cached.priceEl === price.el && recordAlive(cached.rec, container)) return;
 
     if (cached) cleanupUnit(container);
 
@@ -1354,19 +1465,30 @@
 
   function runCardsPage() {
     const containers = collectCardContainers();
-    for (const container of containers) processCard(container);
     const generic = collectGenericUnits(MAX_UNITS);
+    const active = new Set(containers.concat(generic));
+
+    // React can replace a tile, or move only its contents, without disconnecting
+    // the old container. Remove records for containers that are no longer part
+    // of this pass as well as records whose nodes are no longer in the DOM.
+    for (const c of Array.from(UNITS)) {
+      if (!c.isConnected || !active.has(c)) {
+        cleanupUnit(c);
+        UNITS.delete(c);
+      }
+    }
+
+    for (const container of containers) processCard(container);
     for (const unit of generic) processCard(unit);
 
-    // Drop references to containers that left the DOM.
     for (const c of Array.from(UNITS)) {
-      if (!c.isConnected) {
-        UNIT_CACHE.delete(c);
+      if (!c.isConnected || !active.has(c)) {
+        cleanupUnit(c);
         UNITS.delete(c);
       }
     }
     for (const key of Array.from(DEFERS.keys())) {
-      if (key !== 'item' && !key.isConnected) DEFERS.delete(key);
+      if (key !== 'item' && (!key.isConnected || !active.has(key))) DEFERS.delete(key);
     }
   }
 

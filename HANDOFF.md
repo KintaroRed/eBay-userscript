@@ -4,8 +4,8 @@
 
 **Repository note:** the workspace was restored into the GitHub repo `KintaroRed/eBay-userscript`, so all paths below that start with `/home/user/` now resolve relative to the repo root (e.g. `ebay-true-total.user.js`, `HANDOFF.md`, `tests/`). Work on the active branch, commit and push there.
 
-**Current state:** `ebay-true-total.user.js` **v0.0.9** — verified, shipped, user-presented.
-**Verification:** 159/159 behavioral checks (28 sections), 18/18 money-parser cases, triple lint clean, `node --check` OK.
+**Current state:** `ebay-true-total.user.js` **v0.0.10** — duplicate-listing fix plus red/black and Custom themes.
+**Verification:** 192/192 behavioral checks (32 sections), 18/18 money-parser cases, triple lint clean, `node --check` OK.
 
 ---
 
@@ -48,7 +48,8 @@ Preserve these; they are the acceptance criteria.
 | 8 | **Home page prices must actually change** (v0.0.6 didn't touch them) | ✅ v0.0.7 |
 | 9 | **Obvious visual change**: "making the text green or them being in a box with a green final number plus the math appearing" — and this must appear **everywhere**, not only on single item pages | ✅ v0.0.7 |
 | 10 | Similar-items boxes must not overlap; listing text must be readable and adjustable from a floating settings control | ✅ v0.0.8 |
-| 11 | Homepage must offer easy download/Tampermonkey installation; themes must support selectable colors, gradients, and several fonts | ✅ v0.0.9 |
+| 11 | Homepage must offer easy download/Tampermonkey installation; themes must support selectable colors, gradients, and several fonts | ✅ v0.0.9; red/black and Custom added in v0.0.10 |
+| 12 | Sponsored tiles with multiple item links or URL variants must get exactly one card per physical listing, including after React re-renders/container moves | ✅ v0.0.10 |
 
 Two settings/modes must always work: `replace` (default) and `badge` (total added near the price, original still visible).
 
@@ -73,13 +74,13 @@ Two settings/modes must always work: `replace` (default) and `badge` (total adde
 
 ```
 /home/user/
-├── ebay-true-total.user.js     ← THE DELIVERABLE (v0.0.9)
+├── ebay-true-total.user.js     ← THE DELIVERABLE (v0.0.10)
 ├── HANDOFF.md                  ← this document
 ├── README.md                   ← public overview, Tampermonkey install & usage guide
 ├── docs/
 │   └── index.html              ← public landing/documentation page (GitHub Pages from /docs)
 └── tests/
-    ├── test.mjs                ← 28 sections / 159 checks (jsdom, real script loaded)
+    ├── test.mjs                ← 32 sections / 192 checks (jsdom, real script loaded)
     ├── money.test.mjs          ← 18 money-parser cases, extracts functions from the shipped file
     ├── eslint.config.mjs       ← recommended + strict stylistic rules
     ├── package.json            ← type:module; script "test" = node test.mjs && node money.test.mjs
@@ -114,14 +115,14 @@ node test.mjs
 
 ---
 
-## 5. Architecture of the script (v0.0.9)
+## 5. Architecture of the script (v0.0.10)
 
 Everything is inside one IIFE, `'use strict'`, organized in numbered sections. Line numbers below are approximate (they shift on edit); use the section banners as the real anchors.
 
 ### 5.1 Constants (top)
 - `SK = 'ebayTrueTotal.settings.v2'`, `LEGACY_SK = 'ebayTrueTotal.settings.v1'`
 - `MAX_UNITS = 600`
-- `DEFAULTS = { enabled: true, mode: 'replace', taxRate: 7.75, taxShipping: true, showBreakdown: true, textScale: 2, themeColor: 'green', gradient: false, fontFamily: 'system' }`
+- `DEFAULTS` retains the existing mode/tax/text/font settings and adds `themeColor: 'green'`, `gradient: false`, plus `customColor`, `customBackground`, `customBackgroundEnd`, `customBorder`, and `customMath` color defaults. The storage key remains `ebayTrueTotal.settings.v2`.
 
 ### 5.2 Storage layer — order matters, do not reorder
 Three environments must work: legacy sync `GM_getValue`/`GM_setValue`, promise-based `GM.getValue`/`GM.setValue`, and bare `localStorage`.
@@ -163,8 +164,8 @@ Read precedence in `gmGet`:
 - `findMainPrice()` — item-page price via `MAIN_PRICE_CONTAINERS` then `PRICE_SELECTORS`.
 - `findCardPrice(card)` — `CARD_PRICE_SELECTORS` → any `[class*="price"]` that parses (excluding trending/was/shipping/bid/discount/strike/ebtt) → **`findPriceByText(card)`**.
 - **`findPriceByText(root)`** — the layout-proof fallback: any leaf-ish node (`span, div, b, strong, p, em`) whose *entire* text matches `MONEY_ONLY_RE` (length ≤ 20, not `TRENDY_RE`). This is what makes the home page work.
-- **`genericUnitFor(anchor)` / `collectGenericUnits(limit)`** — walk up from an `a[href*="/itm/"]` for ≤8 levels, stopping when text > 320 chars or a **second distinct item link** appears; cached per anchor in `ANCHOR_UNIT_CACHE` (WeakMap, `isConnected`-checked). Anchors already inside a known card container or an `ITEM_GUARDS` region are skipped.
-- `distinctItemHrefs(el)` — counts distinct `/itm/` hrefs (capped scan) to prevent merging adjacent tiles / carousel slides.
+- **`genericUnitFor(anchor)` / `collectGenericUnits(limit)`** — walk up from an `a[href*="/itm/"]` for ≤8 levels, stopping when text > 320 chars or a **second distinct item ID** appears. Long duplicate-link tiles keep their single-listing boundary, tile/slide/list-item boundaries prevent merging separate physical tiles with a repeated item ID, and our own injected card text is excluded from the length measurement. Units are cached per anchor in `ANCHOR_UNIT_CACHE` (WeakMap), with both connection and anchor-containment checks. Anchors already inside a known card container or an `ITEM_GUARDS` region are skipped.
+- `itemHrefKey(href)` / `distinctItemHrefs(el)` — normalize canonical `/itm/123`, query variants, absolute URLs, and `/itm/123/m.html` to the numeric item ID before counting. This prevents duplicate units without merging adjacent tiles with different item IDs; nested single-listing units are filtered to the outer unit.
 
 ### 5.6 Shipping parsing — precedence is deliberate
 `parseShippingText(text, requireWord)` evaluates in this order:
@@ -188,7 +189,7 @@ Read precedence in `gmGet`:
   Inserted `afterend` of the whole price container. In replace mode that container gets `.ebtt-hide-price`.
   Cards use `display: flex`, `width: fit-content`, `max-width: 100%`, and wrapping text so carousel boxes cannot force adjacent tiles to overlap. `textScale` defaults to `2` (200%); the panel's **Listing text size %** control saves values from 100 to 300 and redraws the cards.
 - **`ensureFloatingGear()`** — adds one persistent lower-right ⚙ button on eBay pages. It opens the same settings panel as the item-page gear and Tampermonkey menu, including when listings are disabled.
-- **`THEMES` / `FONT_OPTIONS` / `applyTheme()`** — five color presets (green, blue, purple, orange, pink), optional two-color gradients, and system/sans/serif/mono fonts. CSS variables theme both `.ebtt-card` and `#ebtt-badge`; the default green/solid/system look remains intact. Theme fields are included in `settingsKey()` and persist under the existing v2 settings key.
+- **`THEMES` / `FONT_OPTIONS` / `applyTheme()`** — six presets (green, blue, purple, orange, pink, and red/black gradient) plus **Custom**. Custom exposes persistent color pickers for total/accent, background, gradient end, border, and math text; existing optional gradients and system/sans/serif/mono fonts remain intact. CSS variables theme both `.ebtt-card` and `#ebtt-badge`; the default green/solid/system look remains intact. Theme fields are included in `settingsKey()` and persist under the existing v2 settings key.
 - **`cardMath(price, state, money)`** — the math string: `$24.99 + $5.99 ship + $2.40 tax`, or `+ free ship`, or `+ ship not shown`, tax part omitted at 0%.
 - **`renderItemCard(state, rec, hidePrice)`** — item pages get the richer `#ebtt-badge` card at the price position (green total, breakdown rows including tax-rate line).
 - **`breakdownTip(...)`** — tooltip: `Item $X + $Y shipping + $Z tax = $T • estimate only, eBay calculates tax at checkout`.
@@ -203,18 +204,18 @@ Hiding is expressed **in CSS, conditional on our node existing**, never as imper
 
 The class is applied to the whole price container but only *takes effect* while our box is a following sibling. If eBay's React re-render deletes our box, the guard stops matching and **the original price automatically reappears**. A price can therefore never be left invisible. Browsers without `:has()` degrade to showing the original price (safe).
 
-Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(rec)` removes nodes and classes; `recordAlive(rec)` verifies nodes are still connected.
+Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(rec)` removes nodes and classes; `recordAlive(rec, root)` verifies nodes are connected and, when a listing root is supplied, still inside that root. Card caching also checks the current price element, so React replacements cannot be mistaken for a live render.
 
 > **Do NOT reintroduce per-node hidden/transparent lists** (`.ebtt-hidden-node`, `.ebtt-transparent-text`). Those were removed in 0.0.6; they desynced under re-renders and caused both the vanishing prices and the flashing.
 
 ### 5.9 State, caching, deferral
 - `UNIT_CACHE: WeakMap<container, { sig, rec, priceEl, priceValue }>`
-- `UNITS: Set` — all touched containers, pruned each run when `!isConnected`
-- `DEFERS: Map` — pending first renders
+- `UNITS: Set` — all touched containers, pruned each run when disconnected or no longer active in the current card pass; stale records are undone so React replacements and container moves do not leave orphan cards
+- `DEFERS: Map` — pending first renders, also pruned when their container leaves the active pass
 - **`shouldDeferFirstRender(key, shippingUnknown, hasRecord)`** — if shipping is unknown and we have no record yet, wait; allow at most **3 tries / 1200 ms**, then render anyway. This kills the price-paints-before-shipping flash.
 - `unitSig(price, ship, currency)` — includes settings key, so changing the rate invalidates every unit.
-- `processCard(container)` — if the price can't be found but the cached `priceEl` is still connected, **reuse `cached.priceValue`** instead of re-reading the DOM (prevents re-parsing our own total).
-- `runItemPage()` — same idea via `UI.priceEl` / `UI.priceValue`; stores them after render.
+- `processCard(container)` — if the price can't be found but the cached `priceEl` is still connected and contained, **reuse `cached.priceValue`** instead of re-reading the DOM (prevents re-parsing our own total). A cache hit requires the same price element and a live record inside the container.
+- `runItemPage()` — same idea via `UI.priceEl` / `UI.priceValue`; stores them after render and rechecks the price element before reusing a badge.
 - `teardownAll()` — undoes every record, clears `UNIT_CACHE`/`UNITS`/`DEFERS`/`UI.priceEl`/`UI.priceValue`.
 
 ### 5.10 Lifecycle
@@ -222,7 +223,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 - `setInterval(1200)` SPA URL watcher → `teardownAll(); run()` on href change.
 - `Escape` closes the panel.
 - Menu commands: `⚙ eBay True Total: settings` → `openPanel`, and `Toggle true total on/off`.
-- Panel (`ensurePanel`): enable toggle, Replace/Badge select, **Theme color**, **Gradient backgrounds**, **Font**, **Listing text size %** (100–300, default 200), tax-rate number input, "shipping is taxable" checkbox, breakdown checkbox, save flash, close button; `openPanel` calls `UI.syncPanel()` so it reflects external changes; save → `teardownAll(); run()`.
+- Panel (`ensurePanel`): enable toggle, Replace/Badge select, **Theme color** (including Red / Black gradient and Custom), five Custom color inputs, **Gradient backgrounds**, **Font**, **Listing text size %** (100–300, default 200), tax-rate number input, "shipping is taxable" checkbox, breakdown checkbox, save flash, close button; `openPanel` calls `UI.syncPanel()` so it reflects external changes; save → `teardownAll(); run()`.
 
 ---
 
@@ -239,6 +240,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 0.0.7 | **Home page + visual treatment** — generic `/itm/` link + money-text detection (`MONEY_ONLY_RE`, `findPriceByText`, `genericUnitFor`, `ITEM_GUARDS`), unified green `.ebtt-card` box with math line on every listing |
 | 0.0.8 | **Carousel layout + readable totals** — whole-price-container replacement, wrapping/width-constrained cards, 200% default listing text, persistent 100–300% size setting, floating settings gear |
 | 0.0.9 | **Homepage install actions + theming** — direct download/Tampermonkey links and manual import fallback, five color presets, optional gradients, four font choices, saved theme settings |
+| 0.0.10 | **Duplicate-listing fix + themes** — canonical item-ID normalization for `/itm/` and `/m.html` variants, nested-unit and stale-record cleanup during React moves/replacements, red/black gradient preset, and persistent Custom color controls |
 
 ---
 
@@ -282,6 +284,10 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
    *Cause:* `inline-flex` plus `white-space: nowrap` let the green box exceed its listing, and some nested price markup hid only an inner span, leaving original price fragments visible.
    *Fix:* target the whole price container, constrain card width, allow wrapping, default listing text to 200%, and add a persistent size control plus a floating settings gear.
 
+10. **Sponsored tiles showed two identical total boxes per physical listing (v0.0.10).**
+    *Cause:* canonical and `/m.html` URLs were counted as different items, so generic discovery created nested units and rendered twice; React replacements could also leave stale records behind.
+    *Fix:* normalize item IDs before comparing links, keep one outer single-listing unit, exclude injected text from boundary measurements, and undo records for disconnected or inactive containers while checking root containment.
+
 ### Errors and dead ends — do not retry
 
 - **Raw `curl` to ebay.com returns HTTP 403** ("Error Page | eBay"). Use the `fetch_page` tool to read eBay pages.
@@ -294,7 +300,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 ---
 
-## 8. Test suite map (`tests/test.mjs`, 28 sections / 159 checks)
+## 8. Test suite map (`tests/test.mjs`, 32 sections / 192 checks)
 
 | § | Covers |
 |---|---|
@@ -326,6 +332,10 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 26 | **Home page**: unknown classes detected, $574.29, "Trending at" ignored, two carousel slides $13.30 / $9.69 **not merged**, price-less tile skipped, 3 hides, box has total + math + tooltip |
 | 27 | Nested similar-item price container: no leftover fragments, guarded replacement, constrained/wrapping card, floating gear, 200% default, saved 150% redraw |
 | 28 | Themes: default green/solid/system, blue color, gradient, serif font, reset, item-card purple gradient + monospace, unchanged totals |
+| 29 | Long sponsored tiles with canonical, absolute, query, and `/m.html` links: exactly one card per physical tile, correct totals after mutations, and repeated item IDs in separate tiles remain separate |
+| 30 | React tile replacement, container moves, moved cards, orphan cleanup, and self-healing price guards |
+| 31 | Red/black gradient and five Custom color controls, v2 persistence, re-sync, reset, unchanged totals |
+| 32 | Custom colors and gradient on the richer item-page badge |
 
 **Arithmetic facts to reuse (previously gotten wrong):**
 - 20.00 + 5.00 @7.75% = **$26.94** (not $26.91)
@@ -361,9 +371,9 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 ## 11. Paste-ready prompt for the new chat
 
-> I'm continuing a Tampermonkey userscript project: `ebay-true-total.user.js` (v0.0.9), which shows eBay's true total = price + shipping + estimated sales tax, on item pages, search results, category/store pages and home tiles. Default mode is `replace` (the total takes the price's place), default tax rate 7.75% editable in an in-page panel, settings persist via `ebayTrueTotal.settings.v2` with a one-time v1 migration. Every listing gets a green `.ebtt-card` box (bold green total + math beneath + tooltip). Listings are found generically by walking up from `a[href*="/itm/"]` and matching whole-text money nodes, so unknown eBay layouts still work. Prices are hidden only through self-healing CSS guards (`.ebtt-hide-price:has(+ .ebtt-card)`), so a price can never be left invisible; do not reintroduce per-node hide lists. Parsing order for shipping is pickup → word-gate → free → concrete money → unknown (concrete amount always wins). The storage read order is sync `GM_getValue` → async `GM.getValue` → localStorage — never reorder.
+> I'm continuing a Tampermonkey userscript project: `ebay-true-total.user.js` (v0.0.10), which shows eBay's true total = price + shipping + estimated sales tax, on item pages, search results, category/store pages and home tiles. Default mode is `replace` (the total takes the price's place), default tax rate 7.75% editable in an in-page panel, settings persist via `ebayTrueTotal.settings.v2` with a one-time v1 migration. Every physical listing gets one `.ebtt-card` box (bold total + math beneath + tooltip); green is the default, with existing presets, a red/black gradient, and persistent Custom colors. Listings are found generically by walking up from `a[href*="/itm/"]` and matching whole-text money nodes, with canonical item-ID normalization so `/itm/123`, query variants, and `/itm/123/m.html` do not create duplicate cards. Prices are hidden only through self-healing CSS guards (`.ebtt-hide-price:has(+ .ebtt-card)`), so a price can never be left invisible; do not reintroduce per-node hide lists. Parsing order for shipping is pickup → word-gate → free → concrete money → unknown (concrete amount always wins). The storage read order is sync `GM_getValue` → async `GM.getValue` → localStorage — never reorder.
 >
-> Hard rules: ESLint must be clean with a triple check (recommended + `--fix-dry-run` + raw grep for double spaces / trailing whitespace / tabs); never add a `/* global */` header; tests must all pass before delivery. Harness is in `/home/user/tests` (`test.mjs` = 28 sections/159 checks, `money.test.mjs` = 18 cases, `eslint.config.mjs`); run `npm install jsdom@24 eslint@9 @eslint/js@9 --no-audit --no-fund`, `cp /home/user/ebay-true-total.user.js tests/ebtt.js`, then `node --check`, `eslint`, `node money.test.mjs`, `node test.mjs`. Full background is in `/home/user/HANDOFF.md` — read it first.
+> Hard rules: ESLint must be clean with a triple check (recommended + `--fix-dry-run` + raw grep for double spaces / trailing whitespace / tabs); never add a `/* global */` header; tests must all pass before delivery. Harness is in `/home/user/tests` (`test.mjs` = 32 sections/192 checks, `money.test.mjs` = 18 cases, `eslint.config.mjs`); run `npm install jsdom@24 eslint@9 @eslint/js@9 --no-audit --no-fund`, `cp /home/user/ebay-true-total.user.js tests/ebtt.js`, then `node --check`, `eslint`, `node money.test.mjs`, `node test.mjs`. Full background is in `/home/user/HANDOFF.md` — read it first.
 >
 > Next task: …
 
