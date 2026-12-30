@@ -1,0 +1,731 @@
+import { JSDOM } from 'jsdom';
+import fs from 'fs';
+
+const SCRIPT = fs.readFileSync(new URL('../ebay-true-total.user.js', import.meta.url), 'utf8');
+const SK = 'ebayTrueTotal.settings.v2';
+const LEGACY_SK = 'ebayTrueTotal.settings.v1';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let pass = 0, fail = 0;
+function check(label, cond, extra = '') {
+  if (cond) { pass++; console.log(`  PASS  ${label}`); }
+  else { fail++; console.log(`  FAIL  ${label} ${extra}`); }
+}
+
+function boot(html, url, settings = {}) {
+  const store = new Map([[SK, settings]]);
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  const menu = [];
+  w.GM_getValue = (k, d) => (store.has(k) ? store.get(k) : d);
+  w.GM_setValue = (k, v) => store.set(k, v);
+  w.GM_registerMenuCommand = (name, fn) => menu.push([name, fn]);
+  w.eval(SCRIPT);
+  return { dom, w, store, menu };
+}
+
+const MODERN = (price, ship) => `<!doctype html><html><head><title>Apple iPhone 15 Pro 256GB Titanium | eBay</title></head><body>
+<div class="vim x-buybox">
+  <div class="vim x-price-primary" data-testid="x-price-primary">
+    <span class="ux-textspans ux-textspans--BOLD">${price}</span>
+  </div>
+  <div class="vim x-bin-price">
+    <div class="ux-labels-values ux-labels-values--shipping">
+      <div class="ux-labels-values__labels">
+        <div class="ux-labels-values__labels-content"><span class="ux-textspans">Shipping:</span></div>
+      </div>
+      <div class="ux-labels-values__values">
+        <div class="ux-labels-values__values-content"><span class="ux-textspans">${ship}</span></div>
+      </div>
+    </div>
+    <div class="ux-labels-values ux-labels-values--returns">
+      <div class="ux-labels-values__labels"><div class="ux-labels-values__labels-content"><span>Returns:</span></div></div>
+      <div class="ux-labels-values__values"><div class="ux-labels-values__values-content"><span>30 days returns. Buyer pays for return shipping.</span></div></div>
+    </div>
+  </div>
+</div>
+</body></html>`;
+
+const SRP = `<!doctype html><html><head><title>iphone for sale | eBay</title></head><body>
+<ul class="srp-results srp-list clearfix">
+  <li class="s-item" data-viewport="1">
+    <div class="s-item__info">
+      <span class="s-item__price">US $24.99</span>
+      <span class="s-item__trending-price">Trending at US $29.99</span>
+      <span class="s-item__shipping s-item__logisticsCost">+US $5.99 shipping</span>
+    </div>
+  </li>
+  <li class="s-item">
+    <div class="s-item__info">
+      <span class="s-item__price">US $12.50</span>
+      <span class="s-item__shipping">Free shipping</span>
+    </div>
+  </li>
+  <li class="s-item">
+    <div class="s-item__info">
+      <span class="s-item__price">US $200.00</span>
+      <span class="s-item__dynamic">Shipping not specified</span>
+    </div>
+  </li>
+</ul>
+</body></html>`;
+
+const MIXED = `<!doctype html><html><head><title>eBay</title></head><body>
+<ul class="srp-results">
+  <li class="s-card">
+    <div class="s-card__title">iPhone 14 screen</div>
+    <span class="s-card__price">$149.99</span>
+    <div class="s-card__attribute-row">Free Returns</div>
+    <div class="s-card__attribute-row">Free International Shipping</div>
+  </li>
+  <li class="s-card">
+    <span class="foo-price-tag">US $9.99</span>
+    <span class="s-item__shipping">+ US $1.00 shipping</span>
+  </li>
+</ul>
+<div class="dne-itemtile">
+  <span class="dne-itemtile-price">$49.99</span>
+  <span class="dne-itemtile-delivery">Free delivery</span>
+</div>
+</body></html>`;
+
+// Reproduced from https://www.ebay.com/itm/278300000519 (Oct 2026 layout):
+// the shipping row reads "US $5.49 Economy Shipping. See details for shipping".
+const REAL_LISTING = `<!doctype html><html><head><title>Fire Emblem Warriors: Three Hopes - Nintendo Switch | eBay</title></head><body>
+<div class="x-item-summary">
+  <div class="vim x-price-primary" data-testid="x-price-primary"><span class="ux-textspans ux-textspans--BOLD">US $19.99</span></div>
+  <div class="x-additional-service">2-year protection plan from Allstate - $2.99</div>
+  <div class="ux-labels-values ux-labels-values--shipping" data-testid="ux-labels-values--shipping">
+    <div class="ux-labels-values__labels"><div class="ux-labels-values__labels-content"><span class="ux-textspans">Shipping:</span></div></div>
+    <div class="ux-labels-values__values"><div class="ux-labels-values__values-content">
+      <span class="ux-textspans ux-textspans--BOLD">US $5.49</span><span class="ux-textspans">Economy Shipping. See details</span><span class="ux-textspans">for shipping</span>
+    </div></div>
+  </div>
+  <div class="ux-labels-values ux-labels-values--location">
+    <div class="ux-labels-values__labels"><div class="ux-labels-values__labels-content"><span>Located in:</span></div></div>
+    <div class="ux-labels-values__values"><div class="ux-labels-values__values-content"><span>Lake Zurich, Illinois, United States</span></div></div>
+  </div>
+  <div class="ux-labels-values ux-labels-values--delivery">
+    <div class="ux-labels-values__labels"><div class="ux-labels-values__labels-content"><span>Delivery:</span></div></div>
+    <div class="ux-labels-values__values"><div class="ux-labels-values__values-content"><span>Estimated between Thu, Oct 15 and Mon, Oct 19 to 20011</span></div></div>
+  </div>
+  <div class="ux-labels-values ux-labels-values--returns">
+    <div class="ux-labels-values__labels"><div class="ux-labels-values__labels-content"><span>Returns:</span></div></div>
+    <div class="ux-labels-values__values"><div class="ux-labels-values__values-content"><span>30 days returns. Buyer pays for return shipping. See details- for more information about returns</span></div></div>
+  </div>
+</div>
+</body></html>`;
+
+const badge = (w) => w.document.getElementById('ebtt-badge');
+const badgeText = (w) => badge(w)?.textContent.replace(/\s+/g, ' ').trim() || '';
+const cards = (w) => Array.from(w.document.querySelectorAll('.ebtt-card'));
+const compacts = cards; // green total boxes, one per listing
+const compactTexts = (w) => cards(w).map((c) => c.querySelector('.ebtt-card-total')?.textContent || '');
+const cardMathText = (w, i) => cards(w)[i]?.querySelector('.ebtt-card-math')?.textContent || '';
+
+console.log('\n=== 1. item page: $124.99 + $12.55 shipping @ 7.75% (San Diego) ===');
+{
+  const { w } = boot(MODERN('US $124.99', 'US $12.55'), 'https://www.ebay.com/itm/123456789', { mode: 'badge' });
+  await sleep(900);
+  const t = badgeText(w);
+  check('badge rendered', !!badge(w));
+  check('total is $148.20', t.includes('$148.20'), `-> "${t}"`);
+  check('tax is $10.66 (7.75% of item + shipping)', t.includes('$10.66 tax (7.75% of item + shipping)'), `-> "${t}"`);
+  check('no misleading warning shown', !t.includes('excludes it'));
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(800);
+  check('re-render does not read its own badge (stays $148.20)', badgeText(w).includes('$148.20'), `-> "${badgeText(w)}"`);
+  check('badge sits directly under the price', badge(w).previousElementSibling === w.document.querySelector('[data-testid="x-price-primary"]'));
+  check('returns row left untouched', w.document.querySelector('.ux-labels-values--returns').textContent.includes('30 days returns'));
+  await sleep(500);
+  check('exactly one badge after mutations', w.document.querySelectorAll('#ebtt-badge').length === 1);
+  w.close();
+}
+
+console.log('\n=== 2. item page: free shipping, $60.00 @ 7.75% ===');
+{
+  const { w } = boot(MODERN('US $60.00', 'Free shipping'), 'https://www.ebay.com/itm/987654321', { mode: 'badge' });
+  await sleep(900);
+  const t = badgeText(w);
+  check('total is $64.65', t.includes('$64.65'), `-> "${t}"`);
+  check('tax on item only ($4.65)', t.includes('$4.65 tax'), `-> "${t}"`);
+  w.close();
+}
+
+console.log('\n=== 3. item page: shipping genuinely unknown ("See details" and nothing else) ===');
+{
+  const { w } = boot(MODERN('US $100.00', 'See details'), 'https://www.ebay.com/itm/555555555', { mode: 'badge' });
+  await sleep(900);
+  const t = badgeText(w);
+  check('total is $107.75 (price + tax only)', t.includes('$107.75'), `-> "${t}"`);
+  check('warns the total excludes shipping', t.includes('excludes it'), `-> "${t}"`);
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(800);
+  const t2 = badgeText(w);
+  check('re-render keeps $107.75 (no self-read feedback loop)', t2.includes('$107.75') && !t2.includes('$100.00 shipping'), `-> "${t2}"`);
+  w.close();
+}
+
+console.log('\n=== 4. classic item layout ($89.99 + $8.00) ===');
+{
+  const html = `<!doctype html><html><head><title>eBay item</title></head><body>
+  <div class="vi-price">
+    <span id="prcIsum" class="notranslate">US $89.99</span>
+    <span class="vi-originalPrice">Was US $129.99</span>
+  </div>
+  <div id="fshippingCost"><b>US $8.00</b> <span>Standard Shipping</span></div>
+  </body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/itm/111111111', { mode: 'badge' });
+  await sleep(900);
+  const t = badgeText(w);
+  check('total is $105.58', t.includes('$105.58'), `-> "${t}"`);
+  check('base price is the current price, not the was-price', t.includes('$89.99 item'), `-> "${t}"`);
+  w.close();
+}
+
+console.log('\n=== 5. item page, replace mode (10% tax, free shipping): card takes the price position ===');
+{
+  const html = `<!doctype html><html><head><title>eBay item</title></head><body>
+  <div class="vim x-buybox">
+    <div class="x-price-primary" data-testid="x-price-primary">
+      <span class="ux-textspans">US $30.00</span>
+      <span class="ux-textspans ux-textspans--STRIKETHROUGH">Was US $45.00</span>
+    </div>
+  </div>
+  <div class="ux-labels-values ux-labels-values--shipping">
+    <div class="ux-labels-values__labels"><div class="ux-labels-values__labels-content"><span>Shipping:</span></div></div>
+    <div class="ux-labels-values__values"><div class="ux-labels-values__values-content"><span>Free shipping</span></div></div>
+  </div></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/itm/222222222', { mode: 'replace', taxRate: 10 });
+  await sleep(900);
+  const priceBlock = w.document.querySelector('[data-testid="x-price-primary"]');
+  check('total box appears in replace mode', !!badge(w));
+  check('box shows $33.00', badgeText(w).includes('$33.00'), `-> "${badgeText(w)}"`);
+  check('original price block hidden', priceBlock.classList.contains('ebtt-hide-price'));
+  check('box sits exactly where the price was', badge(w).previousElementSibling === priceBlock);
+  check('settings gear still reachable from the box', !!badge(w).querySelector('.ebtt-gear'));
+  check('no leftover inline span', !w.document.querySelector('.ebtt-inline'));
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(800);
+  check('stable after re-render (one box, still $33.00)', w.document.querySelectorAll('#ebtt-badge').length === 1 && badgeText(w).includes('$33.00'), `-> "${badgeText(w)}"`);
+  w.close();
+}
+
+console.log('\n=== 6. search results: every card gets a total ===');
+{
+  const { w } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=iphone', { mode: 'badge' });
+  await sleep(1000);
+  const texts = compactTexts(w);
+  check('three cards processed', texts.length === 3, `-> ${JSON.stringify(texts)}`);
+  check('no item-page badge on search results', !badge(w));
+  check('card 1: $24.99 + $5.99 shipping + tax = $33.38', texts[0] === '$33.38', `-> "${texts[0]}"`);
+  check('card 1 shows the math under the total', cardMathText(w, 0).includes('$24.99') && cardMathText(w, 0).includes('$5.99 ship'), `-> "${cardMathText(w, 0)}"`);
+  check('card 1 used the real price, not "Trending at $29.99"', !texts[0].includes('29.99') && !texts[0].includes('34.60'));
+  check('card 2: free shipping, $12.50 -> $13.47', texts[1] === '$13.47', `-> "${texts[1]}"`);
+  check('card 3: unknown shipping says so', texts[2] === '$215.50' && cardMathText(w, 2).includes('ship not shown'), `-> "${texts[2]}" / "${cardMathText(w, 2)}"`);
+  check('compact total sits right after the price', compacts(w)[0].previousElementSibling === w.document.querySelectorAll('.s-item__price')[0]);
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(700);
+  check('no duplicate badges after DOM mutation', compacts(w).length === 3, `-> ${compacts(w).length}`);
+  w.close();
+}
+
+console.log('\n=== 7. new s-card layout, generic price class, home tile ===');
+{
+  const { w } = boot(MIXED, 'https://www.ebay.com/', { mode: 'badge' });
+  await sleep(1000);
+  const texts = compactTexts(w);
+  check('three tiles processed', texts.length === 3, `-> ${JSON.stringify(texts)}`);
+  check('"Free Returns" not mistaken for free shipping; real row used', texts[0] === '$161.61', `-> "${texts[0]}"`);
+  check('generic "...price..." class found ($9.99 + $1.00 + tax)', texts[1] === '$11.84', `-> "${texts[1]}"`);
+  check('home-page deal tile: $49.99 free delivery -> $53.86', texts[2] === '$53.86', `-> "${texts[2]}"`);
+  w.close();
+}
+
+console.log('\n=== 8. item page with a "similar items" card: both layers work, no cross-talk ===');
+{
+  const html = MODERN('US $124.99', 'US $12.55').replace('</body>', `
+  <div class="srp-results">
+    <li class="s-item">
+      <span class="s-item__price">US $10.00</span>
+      <span class="s-item__shipping">Free shipping</span>
+    </li>
+  </div></body>`);
+  const { w } = boot(html, 'https://www.ebay.com/itm/777777777', { mode: 'badge' });
+  await sleep(1000);
+  check('item-page card uses the listing\'s own $12.55 shipping', badgeText(w).includes('$148.20'), `-> "${badgeText(w)}"`);
+  check('similar-items card also totalled', compactTexts(w)[0] === '$10.78', `-> "${compactTexts(w)[0]}"`);
+  check('exactly one item badge and one card total', w.document.querySelectorAll('#ebtt-badge').length === 1 && compacts(w).length === 1);
+  w.close();
+}
+
+console.log('\n=== 9. replace mode on search results ===');
+{
+  const { w } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=iphone', { mode: 'replace', taxRate: 10 });
+  await sleep(1000);
+  check('every card gets a green total box', cards(w).length === 3, `-> ${cards(w).length}`);
+  check('card 1 price replaced with $34.08', compactTexts(w)[0] === '$34.08', `-> ${JSON.stringify(compactTexts(w))}`);
+  check('original price hidden via guarded class', w.document.querySelectorAll('.s-item__price')[0].classList.contains('ebtt-hide-price'));
+  check('hide guard active while box present', w.document.querySelectorAll('.s-item__price')[0].matches('.ebtt-hide-price:has(+ .ebtt-card)'));
+  w.close();
+}
+
+console.log('\n=== 10. settings: rate change recalculates every card live ===');
+{
+  const { w, store, menu } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=iphone', { mode: 'badge' });
+  await sleep(1000);
+  check('menu command registered', menu.length === 2, `-> ${menu.length}`);
+  menu[0][1]();
+  const panel = w.document.getElementById('ebtt-panel');
+  check('panel opens', panel?.classList.contains('ebtt-open'));
+  const rate = panel.querySelector('[data-role="rate"]');
+  rate.value = '0';
+  rate.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  check('rate saved to storage', store.get(SK).taxRate === 0, `-> ${store.get(SK).taxRate}`);
+  check('card totals recalculated without tax', compactTexts(w)[0] === '$30.98', `-> "${compactTexts(w)[0]}"`);
+  check('no tax line in the math at 0%', !cardMathText(w, 0).includes('tax'), `-> "${cardMathText(w, 0)}"`);
+  w.close();
+}
+
+console.log('\n=== 11. master switch off clears everything ===');
+{
+  const { w, menu } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=iphone', { mode: 'badge' });
+  await sleep(1000);
+  check('badges present before toggle', compacts(w).length === 3);
+  menu[1][1]();
+  await sleep(600);
+  check('all badges removed when disabled', compacts(w).length === 0 && !badge(w));
+  w.close();
+}
+
+console.log('\n=== 12. no userscript-manager APIs (localStorage fallback) ===');
+{
+  const dom = new JSDOM(SRP, { url: 'https://www.ebay.com/sch/i.html?_nkw=iphone', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  w.localStorage.setItem(SK, JSON.stringify({ taxRate: 5, mode: 'badge' }));
+  w.eval(SCRIPT);
+  await sleep(1000);
+  check('works without GM_* shims', compactTexts(w)[0] === '$32.53', `-> "${compactTexts(w)[0]}"`);
+  w.close();
+}
+
+console.log('\n=== 13. REAL listing layout (ebay.com/itm/278300000519): "US $5.49 Economy Shipping. See details" ===');
+{
+  const { w } = boot(REAL_LISTING, 'https://www.ebay.com/itm/278300000519', { mode: 'badge' });
+  await sleep(1000);
+  const t = badgeText(w);
+  check('shipping $5.49 is detected (was "not shown" in 0.0.2)', t.includes('$5.49 shipping'), `-> "${t}"`);
+  check('total is $27.45', t.includes('$27.45'), `-> "${t}"`);
+  check('tax is $1.97 on item + shipping', t.includes('$1.97 tax'), `-> "${t}"`);
+  check('no false "excludes shipping" warning', !t.includes('excludes it'), `-> "${t}"`);
+  check('protection-plan $2.99 not used as shipping', !t.includes('$2.99 shipping'), `-> "${t}"`);
+  check('delivery ZIP "20011" not treated as money', !t.includes('$20011') && !t.includes('$20,011'), `-> "${t}"`);
+  await sleep(700);
+  check('still $27.45 after re-render', badgeText(w).includes('$27.45'), `-> "${badgeText(w)}"`);
+  w.close();
+}
+
+console.log('\n=== 14. promo "free shipping on orders over $150" must not fake a cost ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-item">
+    <span class="s-item__price">US $80.00</span>
+    <span class="s-item__shipping">Free shipping on orders over $150</span>
+  </li></ul></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=x', { mode: 'badge' });
+  await sleep(900);
+  const txt = compactTexts(w)[0];
+  const math = cardMathText(w, 0);
+  check('promo not read as free shipping', !math.includes('free ship'), `-> "${math}"`);
+  check('total is $86.20 (no fake $150 charge either)', txt === '$86.20', `-> "${txt}"`);
+  check('falls back to "shipping not shown"', math.includes('ship not shown'), `-> "${math}"`);
+  w.close();
+}
+
+console.log('\n=== 15. switching modes live in the panel (old bug: setting not sticking, box not moving) ===');
+{
+  const { w, store, menu } = boot(MODERN('US $19.99', 'US $5.49'), 'https://www.ebay.com/itm/278300000519', { mode: 'badge' });
+  await sleep(900);
+  const priceBlock = () => w.document.querySelector('[data-testid="x-price-primary"]');
+  check('starts in badge mode with price visible', !!badge(w) && !priceBlock().classList.contains('ebtt-hide-price'));
+
+  menu[0][1]();
+  const panel = w.document.getElementById('ebtt-panel');
+  const modeSel = panel.querySelector('[data-role="mode"]');
+  modeSel.value = 'replace';
+  modeSel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(900);
+
+  check('mode saved to storage', store.get(SK).mode === 'replace', `-> ${store.get(SK).mode}`);
+  check('exactly ONE box after switching (stale box removed)', w.document.querySelectorAll('#ebtt-badge').length === 1, `-> ${w.document.querySelectorAll('#ebtt-badge').length}`);
+  check('box moved into the price position', badge(w).previousElementSibling === priceBlock());
+  check('price block now hidden', priceBlock().classList.contains('ebtt-hide-price'));
+  check('total still correct ($27.45)', badgeText(w).includes('$27.45'), `-> "${badgeText(w)}"`);
+
+  modeSel.value = 'badge';
+  modeSel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(900);
+
+  check('mode saved back to badge', store.get(SK).mode === 'badge', `-> ${store.get(SK).mode}`);
+  check('price block visible again', !priceBlock().classList.contains('ebtt-hide-price'));
+  check('exactly one box, no orphans', w.document.querySelectorAll('#ebtt-badge').length === 1);
+  check('no orphaned hide classes left behind', w.document.querySelectorAll('.ebtt-hide-price').length === 0, `-> ${w.document.querySelectorAll('.ebtt-hide-price').length}`);
+  check('total still $27.45 after round trip', badgeText(w).includes('$27.45'), `-> "${badgeText(w)}"`);
+  w.close();
+}
+
+console.log('\n=== 16. replace mode on cards: green box, price hidden, no self-read growth ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-item">
+    <span class="s-item__price">24.99</span>
+    <span class="s-item__shipping">+ $5.00 shipping</span>
+  </li></ul></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=x', {});
+  await sleep(1200);
+  const first = compactTexts(w)[0];
+  check('symbol-less price totalled once ($32.31)', first === '$32.31', `-> "${first}"`);
+  check('price hidden behind the guarded class', w.document.querySelector('.s-item__price').classList.contains('ebtt-hide-price'));
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(800);
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(800);
+  check('no second box', cards(w).length === 1, `-> ${cards(w).length}`);
+  check('value did not grow across re-renders', compactTexts(w)[0] === '$32.31', `-> "${compactTexts(w)[0]}"`);
+  w.close();
+}
+
+console.log('\n=== 17. panel re-syncs when reopened after an external change ===');
+{
+  const { w, menu } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=iphone', { mode: 'badge' });
+  await sleep(1000);
+  menu[0][1]();
+  const panel = w.document.getElementById('ebtt-panel');
+  check('enabled checkbox checked initially', panel.querySelector('[data-role="enabled"]').checked === true);
+  panel.querySelector('.ebtt-p-x').click();
+  menu[1][1](); // toggle enabled off via menu command
+  await sleep(500);
+  menu[0][1](); // reopen panel
+  check('reopened panel shows the external change', panel.querySelector('[data-role="enabled"]').checked === false);
+  w.close();
+}
+
+console.log('\n=== 18. new default display mode is REPLACE ===');
+{
+  const { w } = boot(MODERN('US $20.00', 'US $5.00'), 'https://www.ebay.com/itm/400000001', {});
+  await sleep(900);
+  check('item page: card rendered', !!badge(w));
+  check('item page: price block hidden by default', w.document.querySelector('[data-testid="x-price-primary"]').classList.contains('ebtt-hide-price'));
+  const priceEl = w.document.querySelector('[data-testid="x-price-primary"]');
+  const guardMatches = () => { try { return priceEl.matches('.ebtt-hide-price:has(+ #ebtt-badge)'); } catch { return 'unsupported'; } };
+  check('item page: card sits in the price position', badge(w).previousElementSibling === priceEl);
+  check('item page: hide guard matches the price block', guardMatches() === true, `-> ${guardMatches()}`);
+  check('item page: total is $26.94', badgeText(w).includes('$26.94'), `-> "${badgeText(w)}"`);
+
+  // If the card is ever removed, the guard must release so the price is not
+  // left invisible -- then the repair pass must bring the card back.
+  badge(w).remove();
+  check('item page: guard releases immediately when card is removed', guardMatches() === false, `-> ${guardMatches()}`);
+  await sleep(1100);
+  check('item page: card self-heals after removal', !!badge(w) && badgeText(w).includes('$26.94'), `-> "${badgeText(w)}"`);
+  check('item page: guard re-armed after self-heal', guardMatches() === true, `-> ${guardMatches()}`);
+  w.close();
+}
+{
+  const { w } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=iphone', {});
+  await sleep(1000);
+  check('search results: a green box per card', cards(w).length === 3, `-> ${cards(w).length}`);
+  check('search results: no item-page card', !badge(w));
+  check('search results: every price hidden behind its box', w.document.querySelectorAll('.s-item__price.ebtt-hide-price').length === 3, `-> ${w.document.querySelectorAll('.s-item__price.ebtt-hide-price').length}`);
+  check('search results: card 1 replaced with $33.38', compactTexts(w)[0] === '$33.38', `-> "${compactTexts(w)[0]}"`);
+  check('search results: card 2 replaced with $13.47', compactTexts(w)[1] === '$13.47', `-> "${compactTexts(w)[1]}"`);
+  w.close();
+}
+
+console.log('\n=== 19. settings persist across page loads (Tampermonkey legacy GM API) ===');
+{
+  const gmStore = new Map();
+  const bootPersist = () => {
+    const dom = new JSDOM(SRP, { url: 'https://www.ebay.com/sch/i.html?_nkw=iphone', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const menu = [];
+    w.GM_getValue = (k, d) => (gmStore.has(k) ? gmStore.get(k) : d);
+    w.GM_setValue = (k, v) => { gmStore.set(k, JSON.parse(JSON.stringify(v))); };
+    w.GM_registerMenuCommand = (n, f) => menu.push([n, f]);
+    w.eval(SCRIPT);
+    return { w, menu };
+  };
+
+  const first = bootPersist();
+  await sleep(1000);
+  first.menu[0][1]();
+  const panel = first.w.document.getElementById('ebtt-panel');
+  const rate = panel.querySelector('[data-role="rate"]');
+  rate.value = '9.5';
+  rate.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  const modeSel = panel.querySelector('[data-role="mode"]');
+  modeSel.value = 'badge';
+  modeSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  const scaleSel = panel.querySelector('[data-role="scale"]');
+  scaleSel.value = '150';
+  scaleSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  await sleep(900);
+  check('written to GM storage', gmStore.get(SK)?.taxRate === 9.5 && gmStore.get(SK)?.mode === 'badge' && gmStore.get(SK)?.textScale === 1.5, `-> ${JSON.stringify(gmStore.get(SK))}`);
+  check('also mirrored to localStorage', !!first.w.localStorage.getItem(SK));
+  check('save confirmation flashed in panel', panel.querySelector('.ebtt-p-autosave').textContent.includes('saved'), `-> "${panel.querySelector('.ebtt-p-autosave').textContent}"`);
+  first.w.close();
+
+  const second = bootPersist();
+  await sleep(1000);
+  second.menu[0][1]();
+  const p2 = second.w.document.getElementById('ebtt-panel');
+  check('rate persisted across page load', p2.querySelector('[data-role="rate"]').value === '9.5', `-> ${p2.querySelector('[data-role="rate"]').value}`);
+  check('mode persisted across page load', p2.querySelector('[data-role="mode"]').value === 'badge', `-> ${p2.querySelector('[data-role="mode"]').value}`);
+  check('text size persisted and applied across page load', p2.querySelector('[data-role="scale"]').value === '150' && second.w.document.querySelector('.ebtt-card')?.style.getPropertyValue('--ebtt-card-total-size') === '19.5px');
+  check('persisted mode applied to the page', compacts(second.w).length === 3, `-> ${compacts(second.w).length}`);
+  const pill = second.w.document.querySelector('.ebtt-card');
+  check('persisted rate applied ($2.94 tax == 9.5% of $30.98, not 7.75%)', (pill?.title || '').includes('$2.94 tax'), `-> "${pill?.title}"`);
+  second.w.close();
+}
+
+console.log('\n=== 20. promise-based GM.* API only (no sync variant on window) ===');
+{
+  const gmStore = new Map();
+  let localMirror = null;
+  const bootPromise = () => {
+    const dom = new JSDOM(MODERN('US $20.00', 'US $5.00'), { url: 'https://www.ebay.com/itm/500000001', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const menu = [];
+    w.GM = {
+      getValue: (k, d) => Promise.resolve(gmStore.has(k) ? gmStore.get(k) : d),
+      setValue: (k, v) => { gmStore.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+      registerMenuCommand: (n, f) => menu.push([n, f]),
+    };
+    if (localMirror) w.localStorage.setItem(SK, localMirror);
+    w.eval(SCRIPT);
+    return { w, menu };
+  };
+
+  const a = bootPromise();
+  await sleep(1000);
+  check('renders immediately with defaults before async resolves', !!badge(a.w) && badgeText(a.w).includes('$26.94'), `-> "${badgeText(a.w)}"`);
+  a.menu[0][1]();
+  const panel = a.w.document.getElementById('ebtt-panel');
+  const rate = panel.querySelector('[data-role="rate"]');
+  rate.value = '6';
+  rate.dispatchEvent(new a.w.Event('change', { bubbles: true }));
+  await sleep(900);
+  check('written through promise-based setValue', gmStore.get(SK)?.taxRate === 6, `-> ${JSON.stringify(gmStore.get(SK))}`);
+  check('mirrored to localStorage', !!a.w.localStorage.getItem(SK));
+  check('recalculated with 6% ($26.50)', badgeText(a.w).includes('$26.50'), `-> "${badgeText(a.w)}"`);
+  localMirror = a.w.localStorage.getItem(SK);
+  a.w.close();
+
+  const b = bootPromise();
+  await sleep(1200);
+  check('persisted across page load (sync mirror)', badgeText(b.w).includes('$26.50'), `-> "${badgeText(b.w)}"`);
+  b.menu[0][1]();
+  check('panel shows the persisted rate', b.w.document.getElementById('ebtt-panel').querySelector('[data-role="rate"]').value === '6');
+  b.w.close();
+}
+
+console.log('\n=== 21. one-time migration from the old v1 key (keeps rate, switches mode to new default) ===');
+{
+  const gmStore = new Map([[LEGACY_SK, { taxRate: 9, mode: 'badge', showBreakdown: true }]]);
+  const dom = new JSDOM(MODERN('US $20.00', 'US $5.00'), { url: 'https://www.ebay.com/itm/600000001', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  w.GM_getValue = (k, d) => (gmStore.has(k) ? gmStore.get(k) : d);
+  w.GM_setValue = (k, v) => { gmStore.set(k, JSON.parse(JSON.stringify(v))); };
+  w.GM_registerMenuCommand = () => {};
+  w.eval(SCRIPT);
+  await sleep(1000);
+  check('old tax rate carried over (9%)', badgeText(w).includes('9%'), `-> "${badgeText(w)}"`);
+  check('total uses the old rate ($27.25)', badgeText(w).includes('$27.25'), `-> "${badgeText(w)}"`);
+  check('mode reset to the new default (price hidden)', w.document.querySelector('[data-testid="x-price-primary"]').classList.contains('ebtt-hide-price'));
+  check('migrated settings written under the v2 key', !!gmStore.get(SK), `-> keys: ${JSON.stringify(Array.from(gmStore.keys()))}`);
+  w.close();
+}
+
+console.log('\n=== 22. eBay re-render simulation: price can never vanish (the SRP symptom) ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-item">
+    <span class="s-item__price"><span class="ux-textspans">US $24.99</span></span>
+    <span class="s-item__shipping">+US $5.99 shipping</span>
+  </li></ul></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=x', {});
+  await sleep(1200);
+  const priceEl = w.document.querySelector('.s-item__price');
+  const ourBox = priceEl.nextElementSibling;
+  check('rendered with a green box after the price', ourBox?.classList.contains('ebtt-card') && ourBox.textContent.includes('$33.38'), `-> "${ourBox?.textContent}"`);
+
+  // CSS guard must be active only while our box exists.
+  const guardedBefore = (() => { try { return priceEl.matches('.ebtt-hide-price:has(+ .ebtt-card)'); } catch { return 'unsupported'; } })();
+  check('guard matches while box present (original hidden)', guardedBefore === true, `-> ${guardedBefore}`);
+
+  // eBay re-renders the tile and drops our box, leaving the class behind.
+  ourBox.remove();
+  const guardedAfter = (() => { try { return priceEl.matches('.ebtt-hide-price:has(+ .ebtt-card)'); } catch { return 'unsupported'; } })();
+  check('guard stops matching once box is gone (original auto-reappears)', guardedAfter === false, `-> ${guardedAfter}`);
+  check('original price text still in the DOM, readable', priceEl.textContent.includes('24.99'), `-> "${priceEl.textContent}"`);
+
+  // Our repair pass must restore a single, correct box.
+  await sleep(1200);
+  check('exactly one box after repair', cards(w).length === 1, `-> ${cards(w).length}`);
+  check('repaired value is $33.38', compactTexts(w)[0] === '$33.38', `-> "${compactTexts(w)[0]}"`);
+  w.close();
+}
+
+console.log('\n=== 23. full card re-render (React replaces the price element) recovers cleanly ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-item" id="card">
+    <span class="s-item__price">US $24.99</span>
+    <span class="s-item__shipping">+US $5.99 shipping</span>
+  </li></ul></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=x', {});
+  await sleep(1200);
+  check('initial render $33.38', compactTexts(w)[0] === '$33.38');
+
+  // React-style: wipe the card's children and re-create the original markup.
+  const card = w.document.getElementById('card');
+  card.innerHTML = '<span class="s-item__price">US $24.99</span><span class="s-item__shipping">+US $5.99 shipping</span>';
+  await sleep(1200);
+  check('recovered after full re-render', cards(w).length === 1, `-> ${cards(w).length}`);
+  check('value unchanged (no inflation from re-reading our own total)', compactTexts(w)[0] === '$33.38', `-> "${compactTexts(w)[0]}"`);
+  const priceEl = w.document.querySelector('.s-item__price');
+  check('exactly one guard class on the new element', w.document.querySelectorAll('.ebtt-hide-price').length === 1);
+  check('box sits right after the new price element', priceEl.nextElementSibling?.classList.contains('ebtt-card'));
+  w.close();
+}
+
+console.log('\n=== 24. no double render when shipping loads after the price (the flashing symptom) ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-item" id="card">
+    <span class="s-item__price">US $24.99</span>
+    <span class="s-item__dyn">Loading delivery...</span>
+  </li></ul></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=x', {});
+  const seen = [];
+  const watch = setInterval(() => {
+    const t = w.document.querySelector('.ebtt-card-total')?.textContent;
+    if (t && seen[seen.length - 1] !== t) seen.push(t);
+  }, 60);
+
+  // Shipping row arrives a beat later, as eBay does it.
+  await sleep(250);
+  check('nothing rendered while shipping was still unknown', seen.length === 0, `-> ${JSON.stringify(seen)}`);
+  w.document.querySelector('.s-item__dyn').outerHTML = '<span class="s-item__shipping">+US $5.99 shipping</span>';
+  await sleep(1800);
+  clearInterval(watch);
+  check('exactly one value was ever shown', seen.length === 1, `-> ${JSON.stringify(seen)}`);
+  check('that value includes shipping', seen[0] === '$33.38', `-> ${JSON.stringify(seen)}`);
+  w.close();
+}
+
+console.log('\n=== 25. continuous page mutations cannot starve the repair (max-wait scheduler) ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-item" id="card">
+    <span class="s-item__price">US $24.99</span>
+    <span class="s-item__shipping">+US $5.99 shipping</span>
+  </li></ul>
+  <div id="noise"></div></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=x', {});
+  await sleep(1200);
+  const span = w.document.querySelector('.ebtt-card');
+  check('initial render present', span?.textContent.includes('$33.38'), `-> "${span?.textContent}"`);
+
+  // Simulate a busy page: mutate every 40ms, and wipe our box once.
+  span.remove();
+  const noise = w.document.getElementById('noise');
+  const churn = setInterval(() => {
+    const d = w.document.createElement('i');
+    d.textContent = 'x';
+    noise.appendChild(d);
+  }, 40);
+  await sleep(1500);
+  clearInterval(churn);
+  check('repair went through despite constant mutations', cards(w).length === 1, `-> ${cards(w).length}`);
+  check('still exactly one, correct value', compactTexts(w)[0] === '$33.38', `-> "${compactTexts(w)[0]}"`);
+  w.close();
+}
+
+console.log('\n=== 26. HOME PAGE: unknown class names found generically, carousel tiles not merged ===');
+{
+  // Deliberately none of the known card classes, and no "price" in the class
+  // names, to prove the anchor + money-text detection works on any layout.
+  const html = `<!doctype html><html><head><title>eBay - Electronics, Cars, Fashion, Collectibles</title></head><body>
+  <div class="b-tile">
+    <a href="/itm/111111111">Dell XPS 13 laptop</a>
+    <div class="b-tile-amt">$519.99</div>
+    <div class="b-tile-ship">+$12.99 shipping</div>
+    <span class="b-tile-dyn">Trending at US $559.00</span>
+  </div>
+  <ul class="carousel">
+    <li class="car-slide"><a href="/itm/222222222"><span class="car-title">Widget</span><span class="car-amt">US $12.34</span><span class="car-ship">Free shipping</span></a></li>
+    <li class="car-slide"><a href="/itm/333333333"><span class="car-title">Gizmo</span><span class="car-amt">$8.99</span><span class="car-ship">Free shipping</span></a></li>
+  </ul>
+  <div class="b-tile">
+    <a href="/itm/444444444">No price here tile</a>
+    <div class="b-tile-amt">See options</div>
+  </div>
+  </body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/', {});
+  await sleep(1400);
+  const totals = compactTexts(w);
+  check('tiles with unknown classes are detected', cards(w).length === 3, `-> ${cards(w).length}: ${JSON.stringify(totals)}`);
+  check('tile 1 total $574.29 (519.99 + 12.99 + tax)', totals[0] === '$574.29', `-> "${totals[0]}"`);
+  check('tile 1 ignored the "Trending at" price', cardMathText(w, 0).includes('$519.99') && !cardMathText(w, 0).includes('559'), `-> "${cardMathText(w, 0)}"`);
+  check('carousel item A: $12.34 free ship -> $13.30', totals[1] === '$13.30', `-> "${totals[1]}"`);
+  check('carousel item B: $8.99 free ship -> $9.69', totals[2] === '$9.69', `-> "${totals[2]}"`);
+  check('carousel items were not merged into one unit', totals[1] !== totals[2]);
+  check('price-only tile with no price is skipped', !totals.includes('$0.00'));
+  check('replace mode hid the detected prices', w.document.querySelectorAll('.ebtt-hide-price').length === 3, `-> ${w.document.querySelectorAll('.ebtt-hide-price').length}`);
+  const box = w.document.querySelector('.ebtt-card');
+  check('box shows green total + math', !!box.querySelector('.ebtt-card-total') && !!box.querySelector('.ebtt-card-math'));
+  check('tooltip explains the breakdown', (box.title || '').includes('shipping'), `-> "${box.title}"`);
+  w.close();
+}
+
+console.log('\n=== 27. nested similar-item prices, constrained cards, and adjustable text size ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-card">
+    <div data-testid="x-price-primary">
+      <span class="ux-textspans ux-textspans--BOLD">US $20.00</span>
+      <span class="ux-textspans ux-textspans--STRIKETHROUGH">Was US $25.00</span>
+    </div>
+    <span class="s-item__shipping">+ US $5.00 shipping</span>
+  </li></ul></body></html>`;
+  const { w, store } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=nested', {});
+  await sleep(1200);
+  const priceBlock = w.document.querySelector('[data-testid="x-price-primary"]');
+  const box = cards(w)[0];
+  check('nested listing keeps the correct $26.94 total', cards(w).length === 1 && compactTexts(w)[0] === '$26.94', `-> ${JSON.stringify(compactTexts(w))}`);
+  check('whole nested price container is hidden', priceBlock.classList.contains('ebtt-hide-price'));
+  check('box is inserted after the whole price container', box.previousElementSibling === priceBlock);
+  check('self-healing guard still matches the container', priceBlock.matches('.ebtt-hide-price:has(+ .ebtt-card)'));
+  const styleText = w.document.getElementById('ebtt-style').textContent;
+  check('card width is constrained to its listing', /width:\s*fit-content/.test(styleText) && /max-width:\s*100%/.test(styleText));
+  check('card text wraps instead of forcing nowrap', styleText.includes('white-space: normal') && !styleText.includes('white-space: nowrap'));
+  check('default listing text is roughly doubled', box.style.getPropertyValue('--ebtt-card-total-size') === '26px' && box.style.getPropertyValue('--ebtt-card-math-size') === '21px');
+  const gear = w.document.getElementById('ebtt-floating-gear');
+  check('floating settings gear is available on listing pages', !!gear);
+  gear.click();
+  const panel = w.document.getElementById('ebtt-panel');
+  const scale = panel.querySelector('[data-role="scale"]');
+  check('floating gear opens the panel at the 200% default', panel.classList.contains('ebtt-open') && scale.value === '200');
+  scale.value = '150';
+  scale.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(900);
+  check('text size saves to settings storage', store.get(SK).textScale === 1.5, `-> ${store.get(SK).textScale}`);
+  check('text size redraws the listing at 150%', cards(w)[0].style.getPropertyValue('--ebtt-card-total-size') === '19.5px');
+  check('redraw keeps the total accurate', compactTexts(w)[0] === '$26.94', `-> ${compactTexts(w)[0]}`);
+  w.close();
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
