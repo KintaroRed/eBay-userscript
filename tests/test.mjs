@@ -778,5 +778,138 @@ console.log('\n=== 28. themes: colors, gradients, fonts, reset, and item cards =
   w.close();
 }
 
+console.log('\n=== 29. duplicate item links and URL variants produce one card per tile ===');
+{
+  const title = 'Sponsored bag with a long product title '.repeat(4);
+  const tile = (id, price) => `<div class="tile" data-id="${id}">
+    <a href="/itm/${id}?var=1"><span class="title">${title}</span><span class="amount">$${price}.00</span><span class="ship">Free delivery</span></a>
+    <a href="https://www.ebay.com/itm/${id}/m.html?var=1"><span class="title">${title}</span><span class="amount">$${price}.00</span><span class="ship">Free delivery</span></a>
+  </div>`;
+  const html = `<!doctype html><html><body><div class="sponsored">${tile('111', 50)}${tile('222', 25)}</div></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/', {});
+  await sleep(1400);
+  const tiles = Array.from(w.document.querySelectorAll('.tile'));
+  check('two physical listings produce two cards', cards(w).length === 2, `-> ${cards(w).length}`);
+  check('each physical tile contains exactly one card', tiles.every((tileEl) => tileEl.querySelectorAll('.ebtt-card').length === 1));
+  check('canonical and mobile URLs do not duplicate totals', compactTexts(w).join('|') === '$53.88|$26.94', `-> ${JSON.stringify(compactTexts(w))}`);
+  check('duplicate links retain the correct math', cardMathText(w, 0).includes('$50.00') && cardMathText(w, 1).includes('$25.00'));
+  w.document.body.appendChild(w.document.createElement('div'));
+  await sleep(800);
+  check('DOM mutations do not recreate duplicate cards', cards(w).length === 2 && tiles.every((tileEl) => tileEl.querySelectorAll('.ebtt-card').length === 1));
+  check('totals stay accurate after re-render', compactTexts(w).join('|') === '$53.88|$26.94', `-> ${JSON.stringify(compactTexts(w))}`);
+  w.close();
+
+  const repeatedTile = (id, price) => `<div class="tile" data-id="${id}"><a href="/itm/111?var=1"><span class="title">Offer ${id}</span><span class="amount">$${price}.00</span><span class="ship">Free delivery</span></a></div>`;
+  const repeated = boot(`<!doctype html><html><body><div class="sponsored">${repeatedTile('a', 50)}${repeatedTile('b', 25)}</div></body></html>`, 'https://www.ebay.com/', {});
+  await sleep(1200);
+  check('separate physical tiles stay separate even with a repeated item ID', cards(repeated.w).length === 2 && Array.from(repeated.w.document.querySelectorAll('.tile')).every((tileEl) => tileEl.querySelectorAll('.ebtt-card').length === 1), `-> ${cards(repeated.w).length}`);
+  check('repeated item ID does not merge different physical totals', compactTexts(repeated.w).join('|') === '$53.88|$26.94', `-> ${JSON.stringify(compactTexts(repeated.w))}`);
+  repeated.w.close();
+}
+
+console.log('\n=== 30. React tile replacement, container moves, and orphan cleanup ===');
+{
+  const tile = (id, price) => `<div class="tile" data-id="${id}">
+    <a href="/itm/${id}?var=1"><span class="title">Bag ${id}</span><span class="amount">$${price}.00</span><span class="ship">Free delivery</span></a>
+    <a href="/itm/${id}/m.html?var=1"><span class="title">Bag ${id}</span><span class="amount">$${price}.00</span><span class="ship">Free delivery</span></a>
+  </div>`;
+  const html = `<!doctype html><html><body><div class="sponsored">${tile('111', 50)}${tile('222', 25)}</div></body></html>`;
+  const { w } = boot(html, 'https://www.ebay.com/', {});
+  await sleep(1400);
+  const oldTile = w.document.querySelector('[data-id="111"]');
+  const oldCard = oldTile.querySelector('.ebtt-card');
+  oldTile.outerHTML = tile('111', 50);
+  const replacement = w.document.querySelector('[data-id="111"]');
+  await sleep(1400);
+  check('replacing a React tile leaves one card in the new tile', replacement.querySelectorAll('.ebtt-card').length === 1);
+  check('replacing a tile does not leave an extra document card', cards(w).length === 2, `-> ${cards(w).length}`);
+  check('the old tile card is gone', !oldCard.isConnected);
+  check('replacement total remains correct', compactTexts(w).includes('$53.88'), `-> ${JSON.stringify(compactTexts(w))}`);
+
+  const sponsored = w.document.querySelector('.sponsored');
+  sponsored.appendChild(replacement);
+  await sleep(900);
+  check('moving a container does not duplicate its card', cards(w).length === 2 && replacement.querySelectorAll('.ebtt-card').length === 1);
+
+  const movedCard = replacement.querySelector('.ebtt-card');
+  w.document.body.appendChild(movedCard);
+  await sleep(1200);
+  check('a card moved outside its container is repaired in place', cards(w).length === 2 && replacement.querySelectorAll('.ebtt-card').length === 1, `-> ${cards(w).length}`);
+  const price = replacement.querySelector('.amount');
+  check('self-healing price guard is restored after repair', price.classList.contains('ebtt-hide-price') && price.matches('.ebtt-hide-price:has(+ .ebtt-card)'));
+  check('repair does not change the estimated total', compactTexts(w).includes('$53.88'), `-> ${JSON.stringify(compactTexts(w))}`);
+  w.close();
+}
+
+console.log('\n=== 31. red/black and custom themes persist without changing totals ===');
+{
+  const { w, store } = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=themes', { fontFamily: 'serif' });
+  await sleep(1000);
+  w.document.getElementById('ebtt-floating-gear').click();
+  const panel = w.document.getElementById('ebtt-panel');
+  const theme = panel.querySelector('[data-role="theme"]');
+  check('red/black and Custom theme choices are available', Array.from(theme.options).some((option) => option.value === 'red') && Array.from(theme.options).some((option) => option.value === 'custom'));
+  theme.value = 'red';
+  theme.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  const redCard = cards(w)[0];
+  check('red/black preset saves', store.get(SK).themeColor === 'red', `-> ${store.get(SK).themeColor}`);
+  check('red/black preset applies a red to black gradient', redCard.style.getPropertyValue('--ebtt-background').includes('linear-gradient') && redCard.style.getPropertyValue('--ebtt-background').includes('#7f1d1d') && redCard.style.getPropertyValue('--ebtt-background').includes('#000000'), `-> ${redCard.style.getPropertyValue('--ebtt-background')}`);
+  check('red/black preset preserves the selected font', redCard.style.getPropertyValue('--ebtt-font').includes('Georgia'));
+  check('red/black preset does not alter the total', compactTexts(w)[0] === '$33.38');
+
+  theme.value = 'custom';
+  theme.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(800);
+  const customColors = panel.querySelector('[data-role="custom-colors"]');
+  check('Custom exposes its color controls', customColors.hidden === false && customColors.querySelectorAll('input[type="color"]').length === 5);
+  const colors = {
+    customColor: '#123456', customBackground: '#abcdef', customBackgroundEnd: '#010203',
+    customBorder: '#112233', customMath: '#445566',
+  };
+  for (const [role, value] of Object.entries(colors)) {
+    const input = panel.querySelector(`[data-role="${role}"]`);
+    input.value = value;
+    input.dispatchEvent(new w.Event('change', { bubbles: true }));
+  }
+  const gradient = panel.querySelector('[data-role="gradient"]');
+  gradient.checked = true;
+  gradient.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(1000);
+  const customCard = cards(w)[0];
+  check('all custom colors save to the existing v2 settings', Object.entries(colors).every(([role, value]) => store.get(SK)[role] === value), `-> ${JSON.stringify(store.get(SK))}`);
+  check('custom accent and border apply', customCard.style.getPropertyValue('--ebtt-accent') === '#123456' && customCard.style.getPropertyValue('--ebtt-border') === '#112233');
+  check('custom background and gradient end apply', customCard.style.getPropertyValue('--ebtt-background').includes('#abcdef') && customCard.style.getPropertyValue('--ebtt-background').includes('#010203'));
+  check('custom math color applies', customCard.style.getPropertyValue('--ebtt-math-color') === '#445566');
+  check('custom theme does not alter the total', compactTexts(w)[0] === '$33.38');
+  const persisted = store.get(SK);
+  w.close();
+
+  const second = boot(SRP, 'https://www.ebay.com/sch/i.html?_nkw=themes', persisted);
+  await sleep(1000);
+  const persistedCard = cards(second.w)[0];
+  check('custom theme survives a new page boot', persistedCard.style.getPropertyValue('--ebtt-accent') === '#123456' && persistedCard.style.getPropertyValue('--ebtt-background').includes('#abcdef'));
+  second.w.document.getElementById('ebtt-floating-gear').click();
+  const secondPanel = second.w.document.getElementById('ebtt-panel');
+  check('custom controls re-sync from persisted settings', secondPanel.querySelector('[data-role="theme"]').value === 'custom' && secondPanel.querySelector('[data-role="customColor"]').value === '#123456');
+  secondPanel.querySelector('[data-role="reset"]').click();
+  await sleep(800);
+  check('reset restores green and default custom colors', second.store.get(SK).themeColor === 'green' && second.store.get(SK).customColor === '#0b7a3c' && second.store.get(SK).gradient === false);
+  check('reset redraws a green solid card', cards(second.w)[0].style.getPropertyValue('--ebtt-accent') === '#0b7a3c' && cards(second.w)[0].style.getPropertyValue('--ebtt-background') === '#e8f7ee');
+  second.w.close();
+}
+
+console.log('\n=== 32. custom theme also styles the item-page badge ===');
+{
+  const { w } = boot(MODERN('US $20.00', 'US $5.00'), 'https://www.ebay.com/itm/910000001', {
+    themeColor: 'custom', customColor: '#123456', customBackground: '#111111',
+    customBackgroundEnd: '#000000', customMath: '#eeeeee', gradient: true,
+  });
+  await sleep(1000);
+  check('item badge uses custom colors and gradient', badge(w).style.getPropertyValue('--ebtt-item-total') === '#123456' && badge(w).style.getPropertyValue('--ebtt-item-background').includes('#111111') && badge(w).style.getPropertyValue('--ebtt-item-background').includes('#000000'));
+  check('item badge total remains accurate', badgeText(w).includes('$26.94'), `-> ${badgeText(w)}`);
+  w.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

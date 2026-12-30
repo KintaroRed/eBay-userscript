@@ -40,9 +40,18 @@ Listing totals default to **200% text size** so they are easy to read. Use
 wrap within their own listing instead of overlapping adjacent carousel tiles.
 
 The default theme is green with a solid background and system font. Open the
-floating ⚙ to choose **green, blue, purple, orange, or pink**, enable **gradient
-backgrounds**, or select a system, sans, serif, or monospace font. Theme choices
+floating ⚙ to choose **green, blue, purple, orange, pink**, a dedicated
+**red/black gradient**, or **Custom**. Custom mode provides color pickers for the
+total, background, gradient end, border, and math text. The existing gradient
+checkbox, four font choices, and text sizing still work, and all theme choices
 save with the rest of your settings.
+
+Each physical listing gets one card. Within a listing tile, canonical `/itm/123`
+links, query variants, and `/itm/123/m.html` links are treated as the same item;
+separate physical tiles remain separate even when they reuse an item ID. React
+tile replacements and container moves clean up stale cards instead of
+leaving duplicate boxes. Price hiding remains protected by the self-healing CSS
+guards described below.
 
 The formula:
 
@@ -113,8 +122,9 @@ Press **Esc** to close the panel.
 | Show the true total on listings | On | Master switch; turn off to see eBay untouched |
 | Display | **Replace the price with the total** | `replace` puts the green box in the price's place; `badge` keeps the original price and adds the box beside it |
 | Listing text size % | **200** (roughly double) | Scales listing totals and math from 100% to 300%; changes save automatically |
-| Theme color | **Green** | Green, blue, purple, orange, or pink for listing boxes and item-page totals |
-| Gradient backgrounds | **Off** | Uses a soft two-color gradient instead of a solid background |
+| Theme color | **Green** | Green, blue, purple, orange, pink, red/black gradient, or Custom for listing boxes and item-page totals |
+| Custom colors | Green defaults | In Custom mode, choose the total, background, gradient end, border, and math text colors |
+| Gradient backgrounds | **Off** | Uses a soft two-color gradient instead of a solid background; the red/black preset is always a gradient |
 | Font | **eBay / system** | System, Arial/Helvetica, Georgia/serif, or Courier/monospace |
 | Sales-tax rate % | **7.75** (San Diego, CA combined) | Combined state + county + city rate for your delivery address (0–30) |
 | Apply tax to shipping too | On | Most US states tax shipping; turn off if yours doesn't |
@@ -187,8 +197,8 @@ node test.mjs
 ```
 
 Also confirm zero double spaces, trailing whitespace, and tabs in
-`ebay-true-total.user.js`. Current status: **159/159** behavioral checks across
-**28 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
+`ebay-true-total.user.js`. Current status: **192/192** behavioral checks across
+**32 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
 full architecture and bug history.
 
 ## License
