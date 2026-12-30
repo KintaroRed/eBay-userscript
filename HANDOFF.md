@@ -4,8 +4,8 @@
 
 **Repository note:** the workspace was restored into the GitHub repo `KintaroRed/eBay-userscript`, so all paths below that start with `/home/user/` now resolve relative to the repo root (e.g. `ebay-true-total.user.js`, `HANDOFF.md`, `tests/`). Work on the active branch, commit and push there.
 
-**Current state:** `ebay-true-total.user.js` **v0.0.12** — tracked shipping takes precedence over pickup, with explicit unknown-shipping subtotals and dark-mode compatibility.
-**Verification:** 216/216 behavioral checks (35 sections), 18/18 money-parser cases, triple lint clean, `node --check` OK.
+**Current state:** `ebay-true-total.user.js` **v0.0.12** — pickup is excluded as a shipping cost, with explicit unknown-shipping subtotals and dark-mode compatibility.
+**Verification:** 218/218 behavioral checks (35 sections), 18/18 money-parser cases, triple lint clean, `node --check` OK.
 
 ---
 
@@ -28,7 +28,7 @@ total   = price + (shipping is known ? shipping : 0) + tax
 ```
 
 - Shipping unknown/not listed → show an estimated **subtotal**, using only the item price and item-only tax. The math, tooltip, and warning explicitly exclude shipping and tax on shipping; the subtotal is not presented as the final total.
-- Free shipping → `0`. Local pickup is only a fallback when no shipping information is available; it never overrides a concrete or explicitly unknown shipping result.
+- Free shipping → `0`. Local pickup is not treated as a shipping cost; if no shipping amount is readable, the existing labeled-subtotal behavior applies.
 
 ---
 
@@ -52,7 +52,7 @@ Preserve these; they are the acceptance criteria.
 | 12 | Sponsored tiles with multiple item links or URL variants must get exactly one card per physical listing, including after React re-renders/container moves | ✅ v0.0.10 |
 | 13 | Unknown shipping must produce an honest subtotal: item price + item-only tax, with shipping and tax on shipping explicitly excluded in the figure, math, tooltip, and warning | ✅ v0.0.11 |
 | 14 | A persistent Dark mode compatibility toggle must add light outer edges/rings to theme boxes without changing totals | ✅ v0.0.11 |
-| 15 | A displayed tracked-shipping amount must always take precedence over local pickup, including when the rows are in different page sections or combined in one element | ✅ v0.0.12 |
+| 15 | Pickup must never default to a `$0` shipping cost; always use price + displayed shipping + tax, or a labeled subtotal when shipping is unknown, including across page sections and combined rows | ✅ v0.0.12 |
 
 Two settings/modes must always work: `replace` (default) and `badge` (total added near the price, original still visible).
 
@@ -83,7 +83,7 @@ Two settings/modes must always work: `replace` (default) and `badge` (total adde
 ├── docs/
 │   └── index.html              ← public landing/documentation page (GitHub Pages from /docs)
 └── tests/
-    ├── test.mjs                ← 35 sections / 216 checks (jsdom, real script loaded)
+    ├── test.mjs                ← 35 sections / 218 checks (jsdom, real script loaded)
     ├── money.test.mjs          ← 18 money-parser cases, extracts functions from the shipped file
     ├── eslint.config.mjs       ← recommended + strict stylistic rules
     ├── package.json            ← type:module; script "test" = node test.mjs && node money.test.mjs
@@ -172,14 +172,14 @@ Read precedence in `gmGet`:
 
 ### 5.6 Shipping parsing — precedence is deliberate
 `parseShippingText(text, requireWord)` evaluates in this order:
-1. **Combined pickup/shipping text** — a concrete amount or explicit unknown shipping result wins over pickup; promotional thresholds are rejected rather than parsed as shipping
-2. **PICKUP_RE** → pickup fallback, `0`, only when no shipping information wins
+1. **Combined pickup/shipping text** — a concrete amount or explicit free shipping is used before an unknown result; promotional thresholds and free pickup alone are rejected as shipping costs
+2. **PICKUP_RE** → ignored as a shipping cost; pickup-only rows produce no shipping candidate
 3. **requireWord gate** — generic rows must actually mention shipping/delivery/postage/… (this is why `.s-card__attribute-row` carrying "Free Returns" isn't read as free shipping)
 4. **FREE_RE** → `0`
 5. **money** → concrete amount **always wins** (this fixed `"US $5.49 Economy Shipping. See details"`)
 6. **UNKNOWN_RE** → unknown (`null`)
 
-`PROMO_CONDITION_RE` guards against "Free shipping on orders over $150" being read as free shipping or as a $150 fee. `findShippingIn` ranks a known non-pickup result above explicit unknown shipping and pickup; on item pages it checks every buy-box scope and then the document with `skipCards: true` until a known shipping result is found, so pickup in one section cannot hide tracked shipping in another.
+`PROMO_CONDITION_RE` guards against "Free shipping on orders over $150" being read as free shipping or as a $150 fee. `findShippingIn` ranks known shipping above explicit unknown shipping and ignores pickup-only rows; on item pages it checks every buy-box scope and then the document with `skipCards: true` until a known shipping result is found, so pickup in one section cannot hide tracked shipping in another.
 
 ### 5.7 Rendering
 - **`renderCardBadge(price, state, money, tip, rec, replace, anchor)`** — *every* listing (home tiles, SRP cards, carousels) gets the same green box:
@@ -246,7 +246,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 0.0.9 | **Homepage install actions + theming** — direct download/Tampermonkey links and manual import fallback, five color presets, optional gradients, four font choices, saved theme settings |
 | 0.0.10 | **Duplicate-listing fix + themes** — canonical item-ID normalization for `/itm/` and `/m.html` variants, nested-unit and stale-record cleanup during React moves/replacements, red/black gradient preset, and persistent Custom color controls |
 | 0.0.11 | **Unknown-shipping clarity + dark mode** — known-only subtotal arithmetic and consistent figure/math/tooltip/warning labels, plus a persistent light-outer-edge compatibility toggle for theme boxes |
-| 0.0.12 | **Shipping-over-pickup precedence** — tracked shipping wins across item-page sections and combined delivery rows; pickup is only a fallback when no shipping information is available |
+| 0.0.12 | **Shipping-over-pickup precedence** — tracked shipping wins across item-page sections and combined delivery rows; pickup is not treated as a shipping cost, and pickup-only listings use the labeled-subtotal path |
 
 ---
 
@@ -304,7 +304,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 13. **Local pickup overrode a displayed tracked-shipping cost (v0.0.12 report).**
    *Cause:* the item-page search stopped at a pickup result in the buy box, and the parser gave pickup precedence inside combined delivery rows.
-   *Fix:* rank known shipping above explicit unknown shipping and pickup, search all relevant item-page sections, and handle combined pickup/shipping text without reading promotional thresholds as costs.
+   *Fix:* ignore pickup as a shipping cost, rank known shipping above explicit unknown shipping, search all relevant item-page sections, and handle combined pickup/shipping text without reading promotional thresholds as costs.
 
 ### Errors and dead ends — do not retry
 
@@ -318,7 +318,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 ---
 
-## 8. Test suite map (`tests/test.mjs`, 35 sections / 216 checks)
+## 8. Test suite map (`tests/test.mjs`, 35 sections / 218 checks)
 
 | § | Covers |
 |---|---|
@@ -356,7 +356,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 32 | Custom colors and gradient on the richer item-page badge |
 | 33 | Dark mode compatibility: light outer ring/glow on listing and item boxes, persistence, control re-sync, and reset |
 | 34 | Unknown-shipping subtotal arithmetic with shipping tax off and at 0%, plus known shipping with taxShipping off |
-| 35 | Pickup cannot override tracked shipping across page sections, explicit unknown shipping, or a combined pickup/shipping row; screenshot case computes **$21.05** |
+| 35 | Pickup cannot override tracked shipping across page sections, explicit unknown shipping, or a combined row; combined free shipping remains `$0`; pickup-only listings use a subtotal; screenshot case computes **$21.05** |
 
 **Arithmetic facts to reuse (previously gotten wrong):**
 - 20.00 + 5.00 @7.75% = **$26.94** (not $26.91)
@@ -365,7 +365,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 - 19.99 + 5.49 → **$27.45** (real listing)
 - 12.50 free → **$13.47**; 10.00 free → **$10.78**; 8.99 free → **$9.69**; 12.34 free → **$13.30**
 - 519.99 + 12.99 → **$574.29**
-- 100.00 with shipping unknown → **$107.75 subtotal** (item tax only; shipping and shipping tax excluded)
+- 100.00 with shipping unknown or pickup-only → **$107.75 subtotal** (item tax only; shipping and shipping tax excluded)
 - 12.00 + 7.54 tracked shipping @7.75%, despite a pickup row → **$21.05** (tax $1.51)
 - 30.98 @5% → **$32.53**; 25.00 @6% → **$26.50**; 25.00 @9% → **$27.25**
 - The tax pill/tooltip carries the tax **amount** (`$2.94 tax`), not a percentage — assert on the amount.
@@ -394,9 +394,9 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 ## 11. Paste-ready prompt for the new chat
 
-> I'm continuing a Tampermonkey userscript project: `ebay-true-total.user.js` (v0.0.12), which shows eBay's true total = price + shipping + estimated sales tax, on item pages, search results, category/store pages and home tiles. Default mode is `replace` (the total takes the price's place), default tax rate 7.75% editable in an in-page panel, settings persist via `ebayTrueTotal.settings.v2` with a one-time v1 migration. Every physical listing gets one `.ebtt-card` box (bold total + math beneath + tooltip); green is the default, with existing presets, a red/black gradient, persistent Custom colors, and a persistent Dark mode compatibility light-edge toggle. Unknown shipping is labeled as an estimated subtotal with item-only tax and explicit shipping exclusion, never as a final total; a displayed tracked-shipping amount always takes precedence over local pickup. Listings are found generically by walking up from `a[href*="/itm/"]` and matching whole-text money nodes, with canonical item-ID normalization so `/itm/123`, query variants, and `/itm/123/m.html` do not create duplicate cards. Prices are hidden only through self-healing CSS guards (`.ebtt-hide-price:has(+ .ebtt-card)`), so a price can never be left invisible; do not reintroduce per-node hide lists. Parsing gives a displayed shipping amount or explicit unknown result precedence over pickup, including combined rows and separate page sections (concrete amount always wins). The storage read order is sync `GM_getValue` → async `GM.getValue` → localStorage — never reorder.
+> I'm continuing a Tampermonkey userscript project: `ebay-true-total.user.js` (v0.0.12), which shows eBay's true total = price + shipping + estimated sales tax, on item pages, search results, category/store pages and home tiles. Default mode is `replace` (the total takes the price's place), default tax rate 7.75% editable in an in-page panel, settings persist via `ebayTrueTotal.settings.v2` with a one-time v1 migration. Every physical listing gets one `.ebtt-card` box (bold total + math beneath + tooltip); green is the default, with existing presets, a red/black gradient, persistent Custom colors, and a persistent Dark mode compatibility light-edge toggle. Unknown shipping is labeled as an estimated subtotal with item-only tax and explicit shipping exclusion, never as a final total; local pickup is never treated as a shipping cost; displayed shipping is always used and pickup-only listings use the labeled subtotal. Listings are found generically by walking up from `a[href*="/itm/"]` and matching whole-text money nodes, with canonical item-ID normalization so `/itm/123`, query variants, and `/itm/123/m.html` do not create duplicate cards. Prices are hidden only through self-healing CSS guards (`.ebtt-hide-price:has(+ .ebtt-card)`), so a price can never be left invisible; do not reintroduce per-node hide lists. Pickup-only rows are ignored as shipping costs; displayed shipping amounts and explicit unknown results take precedence across combined rows and separate page sections (concrete amount always wins). The storage read order is sync `GM_getValue` → async `GM.getValue` → localStorage — never reorder.
 >
-> Hard rules: ESLint must be clean with a triple check (recommended + `--fix-dry-run` + raw grep for double spaces / trailing whitespace / tabs); never add a `/* global */` header; tests must all pass before delivery. Harness is in `/home/user/tests` (`test.mjs` = 35 sections/216 checks, `money.test.mjs` = 18 cases, `eslint.config.mjs`); run `npm install jsdom@24 eslint@9 @eslint/js@9 --no-audit --no-fund`, `cp /home/user/ebay-true-total.user.js tests/ebtt.js`, then `node --check`, `eslint`, `node money.test.mjs`, `node test.mjs`. Full background is in `/home/user/HANDOFF.md` — read it first.
+> Hard rules: ESLint must be clean with a triple check (recommended + `--fix-dry-run` + raw grep for double spaces / trailing whitespace / tabs); never add a `/* global */` header; tests must all pass before delivery. Harness is in `/home/user/tests` (`test.mjs` = 35 sections/218 checks, `money.test.mjs` = 18 cases, `eslint.config.mjs`); run `npm install jsdom@24 eslint@9 @eslint/js@9 --no-audit --no-fund`, `cp /home/user/ebay-true-total.user.js tests/ebtt.js`, then `node --check`, `eslint`, `node money.test.mjs`, `node test.mjs`. Full background is in `/home/user/HANDOFF.md` — read it first.
 >
 > Next task: …
 

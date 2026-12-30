@@ -1013,6 +1013,19 @@ console.log('\n=== 35. pickup never overrides tracked shipping ===');
   const combinedText = badgeText(combined.w);
   check('combined pickup and shipping row still uses the shipping amount', combinedText.includes('$21.05') && combinedText.includes('$7.54 shipping') && !combinedText.includes('local pickup'), `-> ${combinedText}`);
   combined.w.close();
+
+  const combinedFreeHtml = `<!doctype html><html><head><title>combined free shipping</title></head><body><div class="x-item-summary">${price}<div class="ux-labels-values ux-labels-values--shipping"><span>Free local pickup; Free shipping. See details</span></div></div></body></html>`;
+  const combinedFree = boot(combinedFreeHtml, 'https://www.ebay.com/itm/940000004', { mode: 'badge' });
+  await sleep(1200);
+  const combinedFreeText = badgeText(combinedFree.w);
+  check('combined pickup and free shipping row keeps free shipping', combinedFreeText.includes('$12.93') && combinedFreeText.includes('free shipping') && !combinedFreeText.includes('subtotal'), `-> ${combinedFreeText}`);
+  combinedFree.w.close();
+
+  const pickupOnly = boot(MODERN('US $100.00', 'Free local pickup over 60 mi from 92124-1406. See map'), 'https://www.ebay.com/itm/940000005', { mode: 'badge' });
+  await sleep(1200);
+  const pickupOnlyText = badgeText(pickupOnly.w);
+  check('pickup-only listing does not default to a pickup cost', pickupOnlyText.includes('$107.75 subtotal') && pickupOnlyText.includes('shipping not shown (excluded)') && !pickupOnlyText.includes('local pickup') && badge(pickupOnly.w).title.includes('shipping and tax on shipping are excluded'), `-> ${pickupOnlyText}`);
+  pickupOnly.w.close();
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
