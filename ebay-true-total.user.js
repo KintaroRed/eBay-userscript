@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name eBay True Total — Price + Shipping + Estimated Tax
 // @namespace ebay-true-total
-// @version 0.0.10
+// @version 0.0.11
 // @description Shows the real bottom-line cost (item price + shipping + estimated sales tax) everywhere on eBay: item pages, search results, category and store pages, home page tiles. Defaults to replacing the price with the total; can also show it next to the price. Each listing gets a green box with the total and the math beneath it; listings are found generically, so the home page and future layouts work too. Replacement is self-healing, so prices never vanish while eBay re-renders. Settings persist across pages. Tax rate is editable in-page.
 // @author you
 // @license MIT
@@ -79,6 +79,7 @@
     textScale: 2, // listing total text size multiplier (200% = roughly double)
     themeColor: 'green', // green, blue, purple, orange, pink, red, or custom
     gradient: false, // use a soft gradient instead of a solid background
+    darkMode: false, // add a light outer ring to theme boxes for dark backgrounds
     customColor: '#0b7a3c', // Custom theme: total text / accent color
     customBackground: '#e8f7ee', // Custom theme: background color
     customBackgroundEnd: '#d9f2e3', // Custom theme: gradient end color
@@ -202,7 +203,7 @@
   function settingsKey() {
     return [
       settings.taxRate, settings.taxShipping, settings.mode, settings.showBreakdown,
-      cardTextScale(), settings.themeColor, settings.gradient, settings.fontFamily,
+      cardTextScale(), settings.themeColor, settings.gradient, settings.darkMode, settings.fontFamily,
       settings.customColor, settings.customBackground, settings.customBackgroundEnd,
       settings.customBorder, settings.customMath,
     ].join('|');
@@ -750,6 +751,12 @@
     el.style.setProperty('--ebtt-math-color', theme.math);
     el.style.setProperty('--ebtt-border', theme.border);
     el.style.setProperty('--ebtt-background', themeBackground(theme));
+    const darkMode = !!settings.darkMode;
+    el.classList.toggle('ebtt-dark-compatible', darkMode);
+    el.style.setProperty('--ebtt-outer-edge', darkMode ? '#f8fafc' : 'transparent');
+    el.style.setProperty('--ebtt-outer-shadow', darkMode
+      ? '0 0 0 2px var(--ebtt-outer-edge), 0 0 14px rgba(255,255,255,.42)'
+      : 'none');
     if (!item) return;
 
     // Preserve the original blue item card for the default green/solid theme.
@@ -785,6 +792,7 @@
         line-height: 1.35;
         color: #111820;
         text-align: left;
+        box-shadow: var(--ebtt-outer-shadow, none);
       }
       #ebtt-badge .ebtt-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
       #ebtt-badge .ebtt-caption {
@@ -819,6 +827,7 @@
         white-space: normal;
         vertical-align: top;
         overflow-wrap: anywhere;
+        box-shadow: var(--ebtt-outer-shadow, none);
       }
       .ebtt-card-total,
       .ebtt-card-math {
@@ -964,13 +973,23 @@
     return !!(rec && rec.nodes.length && rec.nodes.every((n) => n.isConnected && (!root || root.contains(n))));
   }
 
-  // Every listing gets the same obvious treatment: a green box showing the
-  // bottom-line total with the math beneath it. Replace mode also hides the
-  // original price (guarded by CSS, so it can never stay hidden without us).
+  // Every listing gets the same obvious treatment: a themed box showing the
+  // bottom-line total (or a clearly marked subtotal when shipping is unknown)
+  // with the math beneath it. Replace mode also hides the original price using
+  // a CSS guard, so it can never stay hidden without us.
+  function totalLabel(state, money) {
+    return money(state.total) + (state.shippingUnknown ? ' subtotal' : '');
+  }
+
   function cardMath(price, state, money) {
+    if (state.shippingUnknown) {
+      const taxPart = settings.taxRate > 0
+        ? ' + ' + money(state.tax) + ' tax (item only)' : '';
+      return money(price.value) + taxPart + ' = ' + money(state.total)
+        + ' subtotal; shipping not shown (excluded)';
+    }
     const parts = [money(price.value)];
-    if (state.shippingUnknown) parts.push('+ ship not shown');
-    else if (state.shipValue === 0) parts.push('+ free ship');
+    if (state.shipValue === 0) parts.push('+ free ship');
     else parts.push('+ ' + money(state.shipValue) + ' ship');
     if (settings.taxRate > 0) parts.push('+ ' + money(state.tax) + ' tax');
     return parts.join(' ');
@@ -988,7 +1007,7 @@
 
     const totalEl = document.createElement('span');
     totalEl.className = 'ebtt-card-total';
-    totalEl.textContent = money(state.total);
+    totalEl.textContent = totalLabel(state, money);
 
     const mathEl = document.createElement('span');
     mathEl.className = 'ebtt-card-math';
@@ -1009,22 +1028,21 @@
     const shippingUnknown = state.shipValue === null;
 
     const parts = [money(state.price.value) + ' item'];
-    if (shippingUnknown) parts.push('shipping not shown');
-    else if (state.pickup) parts.push('local pickup');
-    else if (state.shipValue === 0) parts.push('free shipping');
-    else parts.push(money(state.shipValue) + ' shipping');
+    if (!shippingUnknown) {
+      if (state.pickup) parts.push('local pickup');
+      else if (state.shipValue === 0) parts.push('free shipping');
+      else parts.push(money(state.shipValue) + ' shipping');
+    }
     if (settings.taxRate > 0) {
       const baseLabel = (settings.taxShipping && state.shipValue) ? 'item + shipping' : 'item';
       parts.push(money(state.tax) + ' tax (' + settings.taxRate + '% of ' + baseLabel + ')');
     }
 
-    const tip =
-      'Item ' + money(state.price.value)
-      + ' + ' + (shippingUnknown ? 'shipping (not shown on listing)' : money(state.shipValue || 0) + ' shipping')
-      + ' + ' + money(state.tax) + ' estimated tax'
-      + ' = ' + money(state.total)
-      + (shippingUnknown ? ' (+ shipping, not listed)' : '')
-      + ' • estimate only, eBay calculates tax at checkout';
+    const math = parts.join(' + ');
+    const result = shippingUnknown
+      ? math + ' = ' + money(state.total) + ' subtotal; shipping not shown (excluded)'
+      : math;
+    const tip = breakdownTip(state.price, money, state);
 
     const badge = document.createElement('div');
     badge.id = 'ebtt-badge';
@@ -1032,18 +1050,18 @@
     applyTheme(badge, true);
     badge.innerHTML = [
       '<div class="ebtt-head">',
-      '<span class="ebtt-caption">Total cost</span>',
+      '<span class="ebtt-caption">' + (shippingUnknown ? 'Estimated subtotal' : 'Total cost') + '</span>',
       '<span class="ebtt-total"></span>',
       '<button type="button" class="ebtt-gear" title="True Total settings">\u2699</button>',
       '</div>',
       settings.showBreakdown ? '<div class="ebtt-math"></div>' : '',
-      shippingUnknown ? '<div class="ebtt-warn">Shipping cost isn\u2019t shown on this listing \u2014 this total excludes it.</div>' : '',
+      shippingUnknown ? '<div class="ebtt-warn">Shipping cost isn\u2019t shown on this listing \u2014 this subtotal excludes it' + (settings.taxRate > 0 ? '; tax on shipping is also excluded' : '') + '.</div>' : '',
       settings.taxRate <= 0 ? '<div class="ebtt-warn">Sales tax is set to 0% \u2014 open \u2699 to enter your rate.</div>' : '',
     ].join('');
     badge.title = tip;
-    badge.querySelector('.ebtt-total').textContent = money(state.total);
+    badge.querySelector('.ebtt-total').textContent = totalLabel(state, money);
     const mathEl = badge.querySelector('.ebtt-math');
-    if (mathEl) mathEl.textContent = parts.join(' + ');
+    if (mathEl) mathEl.textContent = result;
 
     badge.querySelector('.ebtt-gear').addEventListener('click', (e) => {
       e.preventDefault();
@@ -1093,6 +1111,7 @@
       '<label class="ebtt-p-row">Custom math text<input type="color" data-role="customMath"></label>',
       '</div>',
       '<label class="ebtt-p-row"><input type="checkbox" data-role="gradient"> Use gradient backgrounds</label>',
+      '<label class="ebtt-p-row"><input type="checkbox" data-role="darkMode"> Dark mode compatibility (light outer edges)</label>',
       '<label class="ebtt-p-stack">Font',
       '<select data-role="font">',
       '<option value="system">eBay / system</option>',
@@ -1120,6 +1139,7 @@
     const customColors = q('custom-colors');
     const customRoles = ['customColor', 'customBackground', 'customBackgroundEnd', 'customBorder', 'customMath'];
     const gradient = q('gradient');
+    const darkMode = q('darkMode');
     const font = q('font');
     const scale = q('scale');
     const rate = q('rate');
@@ -1146,6 +1166,7 @@
         q(role).value = colorValue(settings[role], DEFAULTS[role]);
       });
       gradient.checked = !!settings.gradient;
+      darkMode.checked = !!settings.darkMode;
       font.value = fontKey();
       scale.value = String(Math.round(cardTextScale() * 100));
       rate.value = settings.taxRate;
@@ -1180,6 +1201,7 @@
       input.addEventListener('change', saveCustom);
     });
     gradient.addEventListener('change', () => { saveSettings({ gradient: gradient.checked }); flashSaved(); refresh(); });
+    darkMode.addEventListener('change', () => { saveSettings({ darkMode: darkMode.checked }); flashSaved(); refresh(); });
     font.addEventListener('change', () => { saveSettings({ fontFamily: font.value }); flashSaved(); refresh(); });
     scale.addEventListener('change', () => {
       const entered = parseFloat(scale.value);
@@ -1266,19 +1288,29 @@
   }
 
   function computeTotals(priceValue, shipValue) {
-    const taxBase = priceValue + (settings.taxShipping && shipValue !== null ? shipValue : 0);
+    const shippingKnown = typeof shipValue === 'number' && Number.isFinite(shipValue);
+    const shipping = shippingKnown ? shipValue : 0;
+    const taxBase = priceValue + (settings.taxShipping && shippingKnown ? shipping : 0);
     const tax = taxBase * (settings.taxRate / 100);
-    const total = priceValue + (shipValue || 0) + tax;
+    const total = priceValue + shipping + tax;
     return { tax, total };
   }
 
-  function breakdownTip(price, ship, money, state) {
+  function breakdownTip(price, money, state) {
+    const caveat = ' • estimate only, eBay calculates tax at checkout';
+    if (state.shippingUnknown) {
+      const taxPart = settings.taxRate > 0
+        ? ' + ' + money(state.tax) + ' tax (item only)' : '';
+      const shippingNote = settings.taxRate > 0
+        ? 'shipping and tax on shipping are excluded because shipping is not shown'
+        : 'shipping is excluded because it is not shown';
+      return 'Item ' + money(price.value) + taxPart + ' = ' + money(state.total)
+        + ' subtotal; ' + shippingNote + caveat;
+    }
     return 'Item ' + money(price.value)
-      + ' + ' + (state.shippingUnknown ? 'shipping (not shown on listing)' : money(state.shipValue || 0) + ' shipping')
+      + ' + ' + money(state.shipValue || 0) + ' shipping'
       + ' + ' + money(state.tax) + ' tax'
-      + ' = ' + money(state.total)
-      + (state.shippingUnknown ? ' (+ shipping, not listed)' : '')
-      + ' • estimate only, eBay calculates tax at checkout';
+      + ' = ' + money(state.total) + caveat;
   }
 
   function runItemPage() {
@@ -1454,7 +1486,7 @@
     const { tax, total } = computeTotals(price.value, shipValue);
     const state = { price, shipValue, pickup, shippingUnknown, tax, total, currency };
     const rec = newRecord();
-    const tip = breakdownTip(price, ship, money, state);
+    const tip = breakdownTip(price, money, state);
 
     const anchor = cardPriceAnchor(price, container);
     renderCardBadge(price, state, money, tip, rec, settings.mode === 'replace', anchor);

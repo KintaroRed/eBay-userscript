@@ -4,8 +4,8 @@
 
 **Repository note:** the workspace was restored into the GitHub repo `KintaroRed/eBay-userscript`, so all paths below that start with `/home/user/` now resolve relative to the repo root (e.g. `ebay-true-total.user.js`, `HANDOFF.md`, `tests/`). Work on the active branch, commit and push there.
 
-**Current state:** `ebay-true-total.user.js` **v0.0.10** — duplicate-listing fix plus red/black and Custom themes.
-**Verification:** 192/192 behavioral checks (32 sections), 18/18 money-parser cases, triple lint clean, `node --check` OK.
+**Current state:** `ebay-true-total.user.js` **v0.0.11** — explicit unknown-shipping subtotals plus persistent dark-mode compatibility.
+**Verification:** 210/210 behavioral checks (34 sections), 18/18 money-parser cases, triple lint clean, `node --check` OK.
 
 ---
 
@@ -22,12 +22,12 @@ A **Tampermonkey userscript** for eBay that shows the *real bottom-line cost* of
 ### The formula
 
 ```
-taxBase = price + (taxShipping ? shipping : 0)     // taxShipping defaults true
+taxBase = price + (taxShipping && shipping is known ? shipping : 0)
 tax     = taxBase * (taxRate / 100)
-total   = price + shipping + tax
+total   = price + (shipping is known ? shipping : 0) + tax
 ```
 
-- Shipping unknown/not listed → excluded from the total, surfaced as "ship not shown" in the math line.
+- Shipping unknown/not listed → show an estimated **subtotal**, using only the item price and item-only tax. The math, tooltip, and warning explicitly exclude shipping and tax on shipping; the subtotal is not presented as the final total.
 - Free shipping or local pickup → `0`.
 
 ---
@@ -50,6 +50,8 @@ Preserve these; they are the acceptance criteria.
 | 10 | Similar-items boxes must not overlap; listing text must be readable and adjustable from a floating settings control | ✅ v0.0.8 |
 | 11 | Homepage must offer easy download/Tampermonkey installation; themes must support selectable colors, gradients, and several fonts | ✅ v0.0.9; red/black and Custom added in v0.0.10 |
 | 12 | Sponsored tiles with multiple item links or URL variants must get exactly one card per physical listing, including after React re-renders/container moves | ✅ v0.0.10 |
+| 13 | Unknown shipping must produce an honest subtotal: item price + item-only tax, with shipping and tax on shipping explicitly excluded in the figure, math, tooltip, and warning | ✅ v0.0.11 |
+| 14 | A persistent Dark mode compatibility toggle must add light outer edges/rings to theme boxes without changing totals | ✅ v0.0.11 |
 
 Two settings/modes must always work: `replace` (default) and `badge` (total added near the price, original still visible).
 
@@ -74,13 +76,13 @@ Two settings/modes must always work: `replace` (default) and `badge` (total adde
 
 ```
 /home/user/
-├── ebay-true-total.user.js     ← THE DELIVERABLE (v0.0.10)
+├── ebay-true-total.user.js     ← THE DELIVERABLE (v0.0.11)
 ├── HANDOFF.md                  ← this document
 ├── README.md                   ← public overview, Tampermonkey install & usage guide
 ├── docs/
 │   └── index.html              ← public landing/documentation page (GitHub Pages from /docs)
 └── tests/
-    ├── test.mjs                ← 32 sections / 192 checks (jsdom, real script loaded)
+    ├── test.mjs                ← 34 sections / 210 checks (jsdom, real script loaded)
     ├── money.test.mjs          ← 18 money-parser cases, extracts functions from the shipped file
     ├── eslint.config.mjs       ← recommended + strict stylistic rules
     ├── package.json            ← type:module; script "test" = node test.mjs && node money.test.mjs
@@ -115,14 +117,14 @@ node test.mjs
 
 ---
 
-## 5. Architecture of the script (v0.0.10)
+## 5. Architecture of the script (v0.0.11)
 
 Everything is inside one IIFE, `'use strict'`, organized in numbered sections. Line numbers below are approximate (they shift on edit); use the section banners as the real anchors.
 
 ### 5.1 Constants (top)
 - `SK = 'ebayTrueTotal.settings.v2'`, `LEGACY_SK = 'ebayTrueTotal.settings.v1'`
 - `MAX_UNITS = 600`
-- `DEFAULTS` retains the existing mode/tax/text/font settings and adds `themeColor: 'green'`, `gradient: false`, plus `customColor`, `customBackground`, `customBackgroundEnd`, `customBorder`, and `customMath` color defaults. The storage key remains `ebayTrueTotal.settings.v2`.
+- `DEFAULTS` retains the existing mode/tax/text/font settings and adds `themeColor: 'green'`, `gradient: false`, `darkMode: false`, plus `customColor`, `customBackground`, `customBackgroundEnd`, `customBorder`, and `customMath` color defaults. The storage key remains `ebayTrueTotal.settings.v2`.
 
 ### 5.2 Storage layer — order matters, do not reorder
 Three environments must work: legacy sync `GM_getValue`/`GM_setValue`, promise-based `GM.getValue`/`GM.setValue`, and bare `localStorage`.
@@ -189,10 +191,11 @@ Read precedence in `gmGet`:
   Inserted `afterend` of the whole price container. In replace mode that container gets `.ebtt-hide-price`.
   Cards use `display: flex`, `width: fit-content`, `max-width: 100%`, and wrapping text so carousel boxes cannot force adjacent tiles to overlap. `textScale` defaults to `2` (200%); the panel's **Listing text size %** control saves values from 100 to 300 and redraws the cards.
 - **`ensureFloatingGear()`** — adds one persistent lower-right ⚙ button on eBay pages. It opens the same settings panel as the item-page gear and Tampermonkey menu, including when listings are disabled.
-- **`THEMES` / `FONT_OPTIONS` / `applyTheme()`** — six presets (green, blue, purple, orange, pink, and red/black gradient) plus **Custom**. Custom exposes persistent color pickers for total/accent, background, gradient end, border, and math text; existing optional gradients and system/sans/serif/mono fonts remain intact. CSS variables theme both `.ebtt-card` and `#ebtt-badge`; the default green/solid/system look remains intact. Theme fields are included in `settingsKey()` and persist under the existing v2 settings key.
-- **`cardMath(price, state, money)`** — the math string: `$24.99 + $5.99 ship + $2.40 tax`, or `+ free ship`, or `+ ship not shown`, tax part omitted at 0%.
-- **`renderItemCard(state, rec, hidePrice)`** — item pages get the richer `#ebtt-badge` card at the price position (green total, breakdown rows including tax-rate line).
-- **`breakdownTip(...)`** — tooltip: `Item $X + $Y shipping + $Z tax = $T • estimate only, eBay calculates tax at checkout`.
+- **`THEMES` / `FONT_OPTIONS` / `applyTheme()`** — six presets (green, blue, purple, orange, pink, and red/black gradient) plus **Custom**. Custom exposes persistent color pickers for total/accent, background, gradient end, border, and math text; existing optional gradients and system/sans/serif/mono fonts remain intact. CSS variables theme both `.ebtt-card` and `#ebtt-badge`; the default green/solid/system look remains intact. Theme fields are included in `settingsKey()` and persist under the existing v2 settings key. `darkMode` adds a light outer ring and glow to both box types without changing their totals.
+- **`computeTotals(priceValue, shipValue)`** — treats only a finite numeric shipping value as known. Unknown shipping contributes `$0` to the numeric subtotal and is excluded from the tax base; the UI labels that value as a subtotal rather than a final total.
+- **`cardMath(price, state, money)`** — the math string: `$24.99 + $5.99 ship + $2.40 tax`, or `+ free ship`. With unknown shipping it shows only the known item price and item-only tax, then `= $T subtotal; shipping not shown (excluded)`; tax is omitted at 0%.
+- **`renderItemCard(state, rec, hidePrice)`** — item pages get the richer `#ebtt-badge` card at the price position (estimated subtotal when shipping is unknown, breakdown rows including the tax-rate line, and an explicit exclusion warning).
+- **`breakdownTip(...)`** — known-shipping tooltip: `Item $X + $Y shipping + $Z tax = $T • estimate only, eBay calculates tax at checkout`. Unknown-shipping tooltips instead identify the subtotal and state that shipping and tax on shipping are excluded.
 
 ### 5.8 The self-healing hide mechanism — **the single most important design decision**
 Hiding is expressed **in CSS, conditional on our node existing**, never as imperative bookkeeping:
@@ -223,7 +226,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 - `setInterval(1200)` SPA URL watcher → `teardownAll(); run()` on href change.
 - `Escape` closes the panel.
 - Menu commands: `⚙ eBay True Total: settings` → `openPanel`, and `Toggle true total on/off`.
-- Panel (`ensurePanel`): enable toggle, Replace/Badge select, **Theme color** (including Red / Black gradient and Custom), five Custom color inputs, **Gradient backgrounds**, **Font**, **Listing text size %** (100–300, default 200), tax-rate number input, "shipping is taxable" checkbox, breakdown checkbox, save flash, close button; `openPanel` calls `UI.syncPanel()` so it reflects external changes; save → `teardownAll(); run()`.
+- Panel (`ensurePanel`): enable toggle, Replace/Badge select, **Theme color** (including Red / Black gradient and Custom), five Custom color inputs, **Gradient backgrounds**, **Dark mode compatibility**, **Font**, **Listing text size %** (100–300, default 200), tax-rate number input, "shipping is taxable" checkbox, breakdown checkbox, save flash, close button; `openPanel` calls `UI.syncPanel()` so it reflects external changes; save → `teardownAll(); run()`.
 
 ---
 
@@ -241,6 +244,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 0.0.8 | **Carousel layout + readable totals** — whole-price-container replacement, wrapping/width-constrained cards, 200% default listing text, persistent 100–300% size setting, floating settings gear |
 | 0.0.9 | **Homepage install actions + theming** — direct download/Tampermonkey links and manual import fallback, five color presets, optional gradients, four font choices, saved theme settings |
 | 0.0.10 | **Duplicate-listing fix + themes** — canonical item-ID normalization for `/itm/` and `/m.html` variants, nested-unit and stale-record cleanup during React moves/replacements, red/black gradient preset, and persistent Custom color controls |
+| 0.0.11 | **Unknown-shipping clarity + dark mode** — known-only subtotal arithmetic and consistent figure/math/tooltip/warning labels, plus a persistent light-outer-edge compatibility toggle for theme boxes |
 
 ---
 
@@ -288,6 +292,14 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
     *Cause:* canonical and `/m.html` URLs were counted as different items, so generic discovery created nested units and rendered twice; React replacements could also leave stale records behind.
     *Fix:* normalize item IDs before comparing links, keep one outer single-listing unit, exclude injected text from boundary measurements, and undo records for disconnected or inactive containers while checking root containment.
 
+11. **Unknown shipping was presented as a final total with a non-numeric `+ ship not shown` operand.**
+   *Cause:* the numeric calculation intentionally excluded unknown shipping, but the figure, math, and tooltip did not consistently say that the result was only a subtotal.
+   *Fix:* calculate tax from the item alone when shipping is unknown, label the result as a subtotal, and state in every relevant view that shipping and tax on shipping are excluded. Never invent a shipping amount.
+
+12. **Dark backgrounds could make theme boxes blend into the page.**
+   *Cause:* existing borders and shadows were too subtle without an explicit compatibility option.
+   *Fix:* add a persistent Dark mode compatibility setting that applies a light outer ring and glow to listing cards and item-page badges, with reset and persistence coverage.
+
 ### Errors and dead ends — do not retry
 
 - **Raw `curl` to ebay.com returns HTTP 403** ("Error Page | eBay"). Use the `fetch_page` tool to read eBay pages.
@@ -300,16 +312,16 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 ---
 
-## 8. Test suite map (`tests/test.mjs`, 32 sections / 192 checks)
+## 8. Test suite map (`tests/test.mjs`, 34 sections / 210 checks)
 
 | § | Covers |
 |---|---|
 | 1 | Item page $124.99 + $12.55 @7.75% → **$148.20** |
 | 2 | Item page free shipping $60 → **$64.65** |
-| 3 | Shipping genuinely unknown → excluded, "ship not shown" |
+| 3 | Shipping genuinely unknown → $107.75 subtotal, item-only tax, shipping and shipping tax excluded in math/tooltip/warning |
 | 4 | Classic item layout `#prcIsum` ($89.99 + $8.00) |
 | 5 | Item page replace mode @10%, free shipping: box at the price position |
-| 6 | SRP: every card gets a total; $33.38 / $13.47 / $215.50 + math line |
+| 6 | SRP: every card gets a total; $33.38 / $13.47 / $215.50 subtotal with explicit unknown-shipping math |
 | 7 | New `s-card` layout, generic price class, home tile: $161.61 / $11.84 / $53.86 |
 | 8 | Item page with a "similar items" card — no cross-talk ($10.78) |
 | 9 | Replace mode on SRP: box per card, price `.ebtt-hide-price`, guard matches |
@@ -317,7 +329,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 11 | Master switch off clears everything |
 | 12 | No GM APIs → localStorage fallback, @5% → **$32.53** |
 | 13 | **REAL listing** `itm/278300000519`: "US $5.49 Economy Shipping. See details" → **$27.45** |
-| 14 | Promo "free shipping on orders over $150" → not free, not $150, "ship not shown", **$86.20** |
+| 14 | Promo "free shipping on orders over $150" → not free, not $150, **$86.20 subtotal** with shipping excluded |
 | 15 | Live mode switching in the panel; no orphaned hide classes |
 | 16 | Replace on cards: $32.31, price hidden, no self-read growth |
 | 17 | Panel re-syncs when reopened after external change |
@@ -336,6 +348,8 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 | 30 | React tile replacement, container moves, moved cards, orphan cleanup, and self-healing price guards |
 | 31 | Red/black gradient and five Custom color controls, v2 persistence, re-sync, reset, unchanged totals |
 | 32 | Custom colors and gradient on the richer item-page badge |
+| 33 | Dark mode compatibility: light outer ring/glow on listing and item boxes, persistence, control re-sync, and reset |
+| 34 | Unknown-shipping subtotal arithmetic with shipping tax off and at 0%, plus known shipping with taxShipping off |
 
 **Arithmetic facts to reuse (previously gotten wrong):**
 - 20.00 + 5.00 @7.75% = **$26.94** (not $26.91)
@@ -344,6 +358,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 - 19.99 + 5.49 → **$27.45** (real listing)
 - 12.50 free → **$13.47**; 10.00 free → **$10.78**; 8.99 free → **$9.69**; 12.34 free → **$13.30**
 - 519.99 + 12.99 → **$574.29**
+- 100.00 with shipping unknown → **$107.75 subtotal** (item tax only; shipping and shipping tax excluded)
 - 30.98 @5% → **$32.53**; 25.00 @6% → **$26.50**; 25.00 @9% → **$27.25**
 - The tax pill/tooltip carries the tax **amount** (`$2.94 tax`), not a percentage — assert on the amount.
 
@@ -362,7 +377,7 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 ## 10. Known gaps / sensible next steps
 
 1. **Real-browser validation is still outstanding.** All verification is jsdom-based. The `:has()` guards, home-page generation, and box layout have not been tested in a live Chrome/Firefox with Tampermonkey. If the user reports a miss, ask for the URL **and** which section (e.g. "the 'for you' carousel").
-2. **Home-page SSE/interactivity:** eBay home tiles sometimes show no shipping at all until a hover/zip is set. Those render with "ship not shown" — intended, but if the user finds it noisy, consider suppressing totals until shipping is known on tiles.
+2. **Home-page SSE/interactivity:** eBay home tiles sometimes show no shipping at all until a hover/zip is set. Those render with an explicit subtotal and a shipping-not-shown exclusion; if the user finds that noisy, consider suppressing totals until shipping is known on tiles.
 3. **`MAX_UNITS = 600`** — if the user reports missing cards on very long infinite-scroll pages, raise it (the generic scan already stops at `MAX_UNITS`).
 4. **Non-US locales** are matched but only lightly tested (currency detection + localized shipping words exist).
 5. Possible future: per-site tax presets, "exclude shipping from tax" default by state, price-history/noise, and honoring eBay's own shipping-address zip.
@@ -371,9 +386,9 @@ Records are `{ nodes, classes }`; `addClass(rec, el, cls)` records; `undoRecord(
 
 ## 11. Paste-ready prompt for the new chat
 
-> I'm continuing a Tampermonkey userscript project: `ebay-true-total.user.js` (v0.0.10), which shows eBay's true total = price + shipping + estimated sales tax, on item pages, search results, category/store pages and home tiles. Default mode is `replace` (the total takes the price's place), default tax rate 7.75% editable in an in-page panel, settings persist via `ebayTrueTotal.settings.v2` with a one-time v1 migration. Every physical listing gets one `.ebtt-card` box (bold total + math beneath + tooltip); green is the default, with existing presets, a red/black gradient, and persistent Custom colors. Listings are found generically by walking up from `a[href*="/itm/"]` and matching whole-text money nodes, with canonical item-ID normalization so `/itm/123`, query variants, and `/itm/123/m.html` do not create duplicate cards. Prices are hidden only through self-healing CSS guards (`.ebtt-hide-price:has(+ .ebtt-card)`), so a price can never be left invisible; do not reintroduce per-node hide lists. Parsing order for shipping is pickup → word-gate → free → concrete money → unknown (concrete amount always wins). The storage read order is sync `GM_getValue` → async `GM.getValue` → localStorage — never reorder.
+> I'm continuing a Tampermonkey userscript project: `ebay-true-total.user.js` (v0.0.11), which shows eBay's true total = price + shipping + estimated sales tax, on item pages, search results, category/store pages and home tiles. Default mode is `replace` (the total takes the price's place), default tax rate 7.75% editable in an in-page panel, settings persist via `ebayTrueTotal.settings.v2` with a one-time v1 migration. Every physical listing gets one `.ebtt-card` box (bold total + math beneath + tooltip); green is the default, with existing presets, a red/black gradient, persistent Custom colors, and a persistent Dark mode compatibility light-edge toggle. Unknown shipping is labeled as an estimated subtotal with item-only tax and explicit shipping exclusion, never as a final total. Listings are found generically by walking up from `a[href*="/itm/"]` and matching whole-text money nodes, with canonical item-ID normalization so `/itm/123`, query variants, and `/itm/123/m.html` do not create duplicate cards. Prices are hidden only through self-healing CSS guards (`.ebtt-hide-price:has(+ .ebtt-card)`), so a price can never be left invisible; do not reintroduce per-node hide lists. Parsing order for shipping is pickup → word-gate → free → concrete money → unknown (concrete amount always wins). The storage read order is sync `GM_getValue` → async `GM.getValue` → localStorage — never reorder.
 >
-> Hard rules: ESLint must be clean with a triple check (recommended + `--fix-dry-run` + raw grep for double spaces / trailing whitespace / tabs); never add a `/* global */` header; tests must all pass before delivery. Harness is in `/home/user/tests` (`test.mjs` = 32 sections/192 checks, `money.test.mjs` = 18 cases, `eslint.config.mjs`); run `npm install jsdom@24 eslint@9 @eslint/js@9 --no-audit --no-fund`, `cp /home/user/ebay-true-total.user.js tests/ebtt.js`, then `node --check`, `eslint`, `node money.test.mjs`, `node test.mjs`. Full background is in `/home/user/HANDOFF.md` — read it first.
+> Hard rules: ESLint must be clean with a triple check (recommended + `--fix-dry-run` + raw grep for double spaces / trailing whitespace / tabs); never add a `/* global */` header; tests must all pass before delivery. Harness is in `/home/user/tests` (`test.mjs` = 34 sections/210 checks, `money.test.mjs` = 18 cases, `eslint.config.mjs`); run `npm install jsdom@24 eslint@9 @eslint/js@9 --no-audit --no-fund`, `cp /home/user/ebay-true-total.user.js tests/ebtt.js`, then `node --check`, `eslint`, `node money.test.mjs`, `node test.mjs`. Full background is in `/home/user/HANDOFF.md` — read it first.
 >
 > Next task: …
 

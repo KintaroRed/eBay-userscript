@@ -179,7 +179,7 @@
       </nav>
       <div class="hero" id="top">
         <div>
-          <span class="tag">Tampermonkey userscript · v0.0.10 · Free &amp; open source</span>
+          <span class="tag">Tampermonkey userscript · v0.0.11 · Free &amp; open source</span>
           <h1>Know what an eBay listing <em>really</em> costs.</h1>
           <p class="lede">eBay shows the price here, shipping there, and sales tax only at checkout. This script adds them up and puts one clear total on every listing — item pages, search results, category and store pages, and home tiles. Green is the default, with preset and custom colors, gradients, and fonts.</p>
           <div class="cta-row">
@@ -215,10 +215,10 @@
         <p class="sub">One consistent colored box wherever eBay shows a price — green by default — so you can compare listings on the real bottom-line number, not the sticker price.</p>
         <div class="grid">
           <div class="card"><div class="icon">🏷️</div><h3>Entire eBay, not just item pages</h3><p>Search results, category and store pages, "For you" home tiles, and "similar items" carousels all get a total. A generic price detector handles eBay's changing layouts.</p></div>
-          <div class="card"><div class="icon">➕</div><h3>Price + shipping + estimated tax</h3><p>Free shipping and local pickup count as $0. When shipping isn't listed, the total excludes it and says <code>+ ship not shown</code> so you're never misled.</p></div>
+          <div class="card"><div class="icon">➕</div><h3>Price + shipping + estimated tax</h3><p>Free shipping and local pickup count as $0. When shipping isn't listed, the figure is labeled as a subtotal; the math uses item-only tax and clearly says shipping and its tax are excluded.</p></div>
           <div class="card"><div class="icon">🔁</div><h3>Replace or keep eBay's price</h3><p>Default <strong>Replace</strong> puts the green box exactly where the price was. Prefer both? Switch to <strong>Badge</strong> to keep the original price visible beside it.</p></div>
           <div class="card"><div class="icon">⚙️</div><h3>Your tax rate, editable in-page</h3><p>Defaults to 7.75% (San Diego, CA combined). Enter the combined rate for your delivery address in the settings panel and choose whether shipping is taxable.</p></div>
-          <div class="card"><div class="icon">🎨</div><h3>Colors, gradients, and fonts</h3><p>Choose green, blue, purple, orange, pink, a red/black gradient, or Custom colors, enable gradient backgrounds, and pick a system, sans, serif, or monospace font. Themes save with your other settings.</p></div>
+          <div class="card"><div class="icon">🎨</div><h3>Colors, gradients, and fonts</h3><p>Choose green, blue, purple, orange, pink, a red/black gradient, or Custom colors, enable gradient backgrounds, turn on Dark mode compatibility for light outer edges, and pick a system, sans, serif, or monospace font. Themes save with your other settings.</p></div>
           <div class="card"><div class="icon">💾</div><h3>Settings stay saved</h3><p>Changes save automatically and persist across pages and visits via Tampermonkey storage, with a localStorage mirror and migration from older versions.</p></div>
           <div class="card"><div class="icon">🛡️</div><h3>Self-healing, no flashing</h3><p>In Replace mode the original price is hidden only while our box exists (CSS <code>:has()</code> guard). If eBay re-renders and removes the box, the price reappears automatically instead of vanishing. Duplicate item links and React tile moves are cleaned up so each physical listing keeps one card.</p></div>
         </div>
@@ -254,6 +254,7 @@
             <tr><td>Theme color</td><td>Green</td><td>Choose green, blue, purple, orange, pink, a red/black gradient, or Custom for listing boxes and item-page totals.</td></tr>
             <tr><td>Custom colors</td><td>Green defaults</td><td>In Custom mode, choose the total, background, gradient end, border, and math text colors.</td></tr>
             <tr><td>Gradient backgrounds</td><td>Off</td><td>Uses a soft two-color gradient instead of a solid background; the red/black preset is always a gradient.</td></tr>
+            <tr><td>Dark mode compatibility</td><td>Off</td><td>Adds a light outer ring and glow to listing and item-page theme boxes for dark backgrounds.</td></tr>
             <tr><td>Font</td><td>eBay / system</td><td>Choose system, Arial/Helvetica, Georgia/serif, or Courier/monospace.</td></tr>
             <tr><td>Sales-tax rate %</td><td>7.75 (San Diego, CA)</td><td>Combined tax rate for your delivery address (0–30). Set to 0 to hide the tax line.</td></tr>
             <tr><td>Apply tax to shipping too</td><td>On</td><td>Most US states tax shipping. Turn off if yours doesn't.</td></tr>
@@ -297,8 +298,8 @@
           <p>eBay calculates sales tax using your delivery address and its own tax rules, which can differ from a flat rate. Open the settings panel and enter the combined rate (state + county + city) for your address, then check "Apply tax to shipping too". Totals are always estimates.</p>
         </details>
         <details>
-          <summary>What does "+ ship not shown" mean?</summary>
-          <p>The listing didn't display a shipping amount that the script could read. To avoid inventing a number, shipping is excluded from the total and the math line says so — item pages also show a warning. Free shipping and local pickup are counted as $0.</p>
+          <summary>What does "subtotal" mean when shipping is not shown?</summary>
+          <p>The listing didn't display a shipping amount that the script could read. To avoid inventing a number, the figure is labeled as a subtotal: it includes the item price and item-only estimated tax, while shipping and tax on shipping are excluded. The math line and item-page warning say so explicitly. Free shipping and local pickup are counted as $0.</p>
         </details>
         <details>
           <summary>Nothing changed on eBay — what should I check?</summary>
@@ -335,7 +336,7 @@
 
   <footer>
     <div class="wrap">
-      <p><strong>eBay True Total</strong> · v0.0.10 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
+      <p><strong>eBay True Total</strong> · v0.0.11 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
       <p>Estimates only — eBay calculates actual sales tax at checkout from your delivery address. Not affiliated with eBay Inc.</p>
     </div>
   </footer>
