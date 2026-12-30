@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name eBay True Total — Price + Shipping + Estimated Tax
 // @namespace ebay-true-total
-// @version 0.0.11
+// @version 0.0.12
 // @description Shows the real bottom-line cost (item price + shipping + estimated sales tax) everywhere on eBay: item pages, search results, category and store pages, home page tiles. Defaults to replacing the price with the total; can also show it next to the price. Each listing gets a green box with the total and the math beneath it; listings are found generically, so the home page and future layouts work too. Replacement is self-healing, so prices never vanish while eBay re-renders. Settings persist across pages. Tax rate is editable in-page.
 // @author you
 // @license MIT
@@ -566,8 +566,24 @@
     const hasWord = SHIP_WORD_RE.test(t);
     const hasMoney = MONEY_MARKER_RE.test(t);
     const isFree = FREE_RE.test(t);
+    const isPickup = PICKUP_RE.test(t);
+    const hasOrderPromo = /\borders?\b|\bminimum\b|\bover\s*(?:[A-Z]{2}\s*)?[$£€¥]/i.test(t);
 
-    if (PICKUP_RE.test(t)) return { value: 0, pickup: true, raw: t };
+    // A combined pickup/shipping row can contain shipping information. Use a
+    // real amount or an explicit unknown result instead of letting pickup mask
+    // it, but never mistake a promotional threshold for the shipping cost.
+    if (isPickup && hasWord && (hasMoney || UNKNOWN_RE.test(t))) {
+      if (hasOrderPromo) return null;
+      if (hasMoney) {
+        const shippingValue = parseMoney(t);
+        if (shippingValue !== null) return { value: shippingValue, free: shippingValue === 0, raw: t };
+      }
+      if (UNKNOWN_RE.test(t)) return { value: null, unknown: true, raw: t };
+    }
+    if (isPickup && hasWord && isFree && !hasOrderPromo) {
+      return { value: 0, free: true, raw: t };
+    }
+    if (isPickup) return { value: 0, pickup: true, raw: t };
     if (requireWord && !hasWord) return null;
 
     if (isFree) {
@@ -636,17 +652,39 @@
     return out;
   }
 
+  // Shipping candidates are ranked so a pickup option can never hide a real
+  // shipping result. Explicit unknown shipping is also safer than assuming a
+  // free pickup when eBay has shipping information but no readable amount.
+  function shippingPriority(ship) {
+    if (!ship) return -1;
+    if (ship.pickup) return 0;
+    if (ship.value === null) return 1;
+    return 2;
+  }
+
+  function preferShipping(candidate, current) {
+    return shippingPriority(candidate) > shippingPriority(current) ? candidate : current;
+  }
+
   /* Find the shipping cost within a scope (the whole document for item pages,
    * a single listing card otherwise). Prefers a real number over "unknown".
    * opts.skipCards keeps document-wide scans from reading listing cards. */
   function findShippingIn(root, opts) {
     const options = opts || {};
     const out = [];
+    let pickupResult = null;
     let unknown = null;
     const consider = (text, strict) => {
       const parsed = parseShippingText(text, strict);
       if (!parsed) return;
-      if (parsed.value !== null) { out.push(parsed); return; }
+      if (parsed.value !== null) {
+        if (parsed.pickup) {
+          if (!pickupResult) pickupResult = parsed;
+        } else {
+          out.push(parsed);
+        }
+        return;
+      }
       if (!unknown) unknown = parsed;
     };
 
@@ -669,7 +707,7 @@
       scanTextForShipping(root, 60, options.skipCards).forEach((t) => consider(t, true));
     }
 
-    return out.length ? out[0] : unknown;
+    return out.length ? out[0] : (unknown || pickupResult);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1332,10 +1370,14 @@
     let boxes;
     try { boxes = document.querySelectorAll(BUYBOX_SELECTORS); } catch { boxes = []; }
     for (const box of boxes) {
-      ship = findShippingIn(box, { generic: true });
-      if (ship) break;
+      ship = preferShipping(findShippingIn(box, { generic: true }), ship);
+      if (shippingPriority(ship) >= 2) break;
     }
-    if (!ship) ship = findShippingIn(document, { generic: true, skipCards: true });
+    // A pickup or unknown row in the buy box must not hide tracked shipping
+    // elsewhere on the item page. Search the page until a real cost is found.
+    if (shippingPriority(ship) < 2) {
+      ship = preferShipping(findShippingIn(document, { generic: true, skipCards: true }), ship);
+    }
     const shipValue = ship && typeof ship.value === 'number' ? ship.value : null;
     const pickup = !!(ship && ship.pickup);
     const shippingUnknown = shipValue === null;
