@@ -34,6 +34,10 @@ Item pages get a larger "Total cost" card with the same breakdown, a settings ge
 (⚙), and a tooltip explaining the calculation. Switch to **Badge** mode if you'd
 rather keep eBay's original price visible and show the total beside it.
 
+Listing totals default to **200% text size** so they are easy to read. Use
+**Listing text size %** in the settings panel to choose 100–300%. The green boxes
+wrap within their own listing instead of overlapping adjacent carousel tiles.
+
 The formula:
 
 ```
@@ -83,8 +87,9 @@ Violentmonkey works too (the script uses its standard `GM_*` APIs).
 
 ### Open the settings panel
 
-Two ways, on any eBay page:
+Three ways, on any eBay page:
 
+- Click the **⚙ floating gear** in the lower-right corner, **or**
 - Click the **⚙ gear** on the "Total cost" card on an item page, **or**
 - Open the **Tampermonkey menu** (extension icon in the toolbar) →
   **⚙ eBay True Total: settings**.
@@ -98,6 +103,7 @@ Press **Esc** to close the panel.
 |---|---|---|
 | Show the true total on listings | On | Master switch; turn off to see eBay untouched |
 | Display | **Replace the price with the total** | `replace` puts the green box in the price's place; `badge` keeps the original price and adds the box beside it |
+| Listing text size % | **200** (roughly double) | Scales listing totals and math from 100% to 300%; changes save automatically |
 | Sales-tax rate % | **7.75** (San Diego, CA combined) | Combined state + county + city rate for your delivery address (0–30) |
 | Apply tax to shipping too | On | Most US states tax shipping; turn off if yours doesn't |
 | Show the math under the total | On | Shows `price + shipping + tax` on item pages |
@@ -148,6 +154,7 @@ from the eBay DOM you're already viewing.
 | Totals look slightly off from checkout | Update **Sales-tax rate %** to the combined rate for your delivery address, and check **Apply tax to shipping too** |
 | Total says `ship not shown` | eBay didn't display a shipping cost on that listing; the total excludes shipping and the card warns you |
 | I want to see eBay's original price | Switch Display to **Add the total near the price (keep original)** |
+| Totals overlap in a carousel or look too small | The boxes now wrap inside each listing; open the floating ⚙ and adjust **Listing text size %** if you want a different size |
 | Settings didn't carry over from v0.0.4 | Your old tax rate is migrated automatically; display mode resets to the new default (`replace`) — change it in the panel if you prefer `badge` |
 | Still stuck | Open an issue with the eBay URL and which part of the page (item page, search results, "For you" carousel, …) |
 
@@ -168,8 +175,8 @@ node test.mjs
 ```
 
 Also confirm zero double spaces, trailing whitespace, and tabs in
-`ebay-true-total.user.js`. Current status: **134/134** behavioral checks,
-**18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
+`ebay-true-total.user.js`. Current status: **147/147** behavioral checks across
+**27 sections**, **18/18** money-parser cases, lint clean. See [`HANDOFF.md`](HANDOFF.md) for the
 full architecture and bug history.
 
 ## License

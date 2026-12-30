@@ -90,8 +90,8 @@
       background: var(--green-bg); border: 1px solid var(--green-border);
       border-radius: 9px;
     }
-    .ebtt-total { font-size: 22px; font-weight: 800; color: var(--green); letter-spacing: -.02em; line-height: 1.2; }
-    .ebtt-math { font-size: 12.5px; color: #4b5563; }
+    .ebtt-total { font-size: 26px; font-weight: 800; color: var(--green); letter-spacing: -.02em; line-height: 1.2; }
+    .ebtt-math { font-size: 18px; color: #4b5563; }
     .preview-caption { margin: 14px 0 0; font-size: 12.5px; color: var(--muted); }
 
     main section { padding: 58px 0; }
@@ -179,7 +179,7 @@
       </nav>
       <div class="hero" id="top">
         <div>
-          <span class="tag">Tampermonkey userscript · v0.0.7 · Free &amp; open source</span>
+          <span class="tag">Tampermonkey userscript · v0.0.8 · Free &amp; open source</span>
           <h1>Know what an eBay listing <em>really</em> costs.</h1>
           <p class="lede">eBay shows the price here, shipping there, and sales tax only at checkout. This script adds them up and puts one clear, green total on every listing — item pages, search results, category and store pages, and home tiles.</p>
           <div class="cta-row">
@@ -231,7 +231,7 @@
           <div class="step"><h3>Add Tampermonkey</h3><p>Install the <a href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo" target="_blank" rel="noopener">Chrome / Edge / Brave extension</a>, <a href="https://addons.mozilla.org/en-US/firefox/addon/tampermonkey/" target="_blank" rel="noopener">Firefox add-on</a>, or <a href="https://apps.apple.com/app/tampermonkey/id1482490089" target="_blank" rel="noopener">Safari app</a>.</p></div>
           <div class="step"><h3>Install the script</h3><p>Click <a href="https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js">ebay-true-total.user.js</a>. Tampermonkey shows a confirmation screen with the script name, version, and supported eBay domains.</p></div>
           <div class="step"><h3>Confirm</h3><p>Click <strong>Install</strong>. That's it — visit any eBay page and totals appear automatically when the page loads.</p></div>
-          <div class="step"><h3>Set your tax rate</h3><p>Click <strong>⚙</strong> on the "Total cost" card of an item page, or use the Tampermonkey menu → <strong>⚙ eBay True Total: settings</strong>. Enter your local combined rate.</p></div>
+          <div class="step"><h3>Set your tax rate</h3><p>Click the floating <strong>⚙</strong> in the lower-right corner (or the gear on an item-page total card), or use the Tampermonkey menu → <strong>⚙ eBay True Total: settings</strong>. Enter your local combined rate.</p></div>
         </div>
         <div class="notice" style="margin-top:26px">
           <strong>Totals are estimates.</strong> eBay computes actual sales tax at checkout from your delivery address. Set the combined state + county + city rate for that address to get the closest estimate.
@@ -242,12 +242,13 @@
     <section id="settings">
       <div class="wrap">
         <h2>Using the settings panel</h2>
-        <p class="sub">Open it from the ⚙ gear on an item-page total card, or from Tampermonkey's toolbar menu → <strong>⚙ eBay True Total: settings</strong>. Press <strong>Esc</strong> to close. There's also a <strong>Toggle true total on/off</strong> menu command. Every change saves automatically and redraws the page immediately.</p>
+        <p class="sub">Open it from the floating ⚙ in the lower-right corner, the ⚙ gear on an item-page total card, or Tampermonkey's toolbar menu → <strong>⚙ eBay True Total: settings</strong>. Press <strong>Esc</strong> to close. There's also a <strong>Toggle true total on/off</strong> menu command. Every change saves automatically and redraws the page immediately.</p>
         <table>
           <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
           <tbody>
             <tr><td>Show the true total on listings</td><td>On</td><td>Master switch — turn off to see eBay exactly as it was.</td></tr>
             <tr><td>Display</td><td>Replace the price with the total</td><td><strong>Replace</strong> puts the green box in the price's exact position; <strong>Add near the price</strong> keeps eBay's price and adds a badge beside it.</td></tr>
+            <tr><td>Listing text size %</td><td>200 (roughly double)</td><td>Scales listing totals and math from 100% to 300%. The boxes wrap inside each listing so adjacent carousel tiles do not overlap.</td></tr>
             <tr><td>Sales-tax rate %</td><td>7.75 (San Diego, CA)</td><td>Combined tax rate for your delivery address (0–30). Set to 0 to hide the tax line.</td></tr>
             <tr><td>Apply tax to shipping too</td><td>On</td><td>Most US states tax shipping. Turn off if yours doesn't.</td></tr>
             <tr><td>Show the math under the total</td><td>On</td><td>Item-page breakdown: <code>$24.99 item + $5.99 shipping + $2.40 tax (7.75% of item + shipping)</code>.</td></tr>
@@ -298,6 +299,10 @@
           <p>Make sure Tampermonkey is installed and enabled (not paused), that the script is enabled in its dashboard, and that you're on a supported <code>ebay.*</code> domain. On Chrome/Edge, check the extensions puzzle-piece menu. If a page was already open, reload it.</p>
         </details>
         <details>
+          <summary>Can I make the totals bigger or fix overlapping carousel boxes?</summary>
+          <p>Open the floating ⚙ and change <strong>Listing text size %</strong> (100–300%; the default is 200). Totals and math wrap inside their own listing instead of forcing adjacent carousel tiles to overlap.</p>
+        </details>
+        <details>
           <summary>How do I see eBay's original price again?</summary>
           <p>In the settings panel, change Display to "Add the total near the price (keep original)". You can also toggle the whole script off from Tampermonkey's menu.</p>
         </details>
@@ -320,7 +325,7 @@
 
   <footer>
     <div class="wrap">
-      <p><strong>eBay True Total</strong> · v0.0.7 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
+      <p><strong>eBay True Total</strong> · v0.0.8 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
       <p>Estimates only — eBay calculates actual sales tax at checkout from your delivery address. Not affiliated with eBay Inc.</p>
     </div>
   </footer>

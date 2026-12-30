@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name eBay True Total — Price + Shipping + Estimated Tax
 // @namespace ebay-true-total
-// @version 0.0.7
+// @version 0.0.8
 // @description Shows the real bottom-line cost (item price + shipping + estimated sales tax) everywhere on eBay: item pages, search results, category and store pages, home page tiles. Defaults to replacing the price with the total; can also show it next to the price. Each listing gets a green box with the total and the math beneath it; listings are found generically, so the home page and future layouts work too. Replacement is self-healing, so prices never vanish while eBay re-renders. Settings persist across pages. Tax rate is editable in-page.
 // @author you
 // @license MIT
@@ -76,6 +76,7 @@
     taxRate: 7.75, // combined sales-tax rate in % (default ≈ San Diego, CA)
     taxShipping: true, // true = shipping is taxable too (most US states)
     showBreakdown: true, // show the math under the item-page total
+    textScale: 2, // listing total text size multiplier (200% = roughly double)
   };
 
   /* Storage across three environments:
@@ -183,8 +184,14 @@
     gmSet(SK, settings);
   }
 
+  function cardTextScale() {
+    const value = Number(settings.textScale);
+    if (!Number.isFinite(value) || value <= 0) return DEFAULTS.textScale;
+    return Math.max(1, Math.min(3, value));
+  }
+
   function settingsKey() {
-    return [settings.taxRate, settings.taxShipping, settings.mode, settings.showBreakdown].join('|');
+    return [settings.taxRate, settings.taxShipping, settings.mode, settings.showBreakdown, cardTextScale()].join('|');
   }
 
   /* ------------------------------------------------------------------ *
@@ -313,10 +320,22 @@
     '.s-item__price',
     '.s-card__price',
     '.dne-itemtile-price',
-    '[data-testid="x-price-primary"] .ux-textspans',
     '[data-testid="x-price-primary"]',
+    '[data-testid="x-price-primary"] .ux-textspans',
     '[data-testid="s-card-price"]',
   ];
+
+  // Whole price containers used for replacement, including nested card markup.
+  const CARD_PRICE_ANCHOR_SELECTORS = [
+    '[data-testid="x-price-primary"]',
+    '[data-testid="s-card-price"]',
+    '.s-item__price',
+    '.s-card__price',
+    '.dne-itemtile-price',
+    '.x-price-primary',
+    '.x-bin-price',
+    '.vi-price',
+  ].join(', ');
 
   // Containers that represent a single listing/tile anywhere on eBay.
   const CARD_CONTAINER_SELECTORS = [
@@ -460,6 +479,25 @@
     // This is what makes unknown layouts (home-page tiles, new card designs)
     // work without knowing their class names.
     return findPriceByText(card);
+  }
+
+  // Some eBay cards nest the current price in a span beside was-price or
+  // discount text. Replace and hide the whole price container, not just that
+  // inner span, so no original price fragments are left around the green box.
+  function cardPriceAnchor(price, container) {
+    const el = price.el;
+    let anchor = null;
+    try { anchor = el.closest(CARD_PRICE_ANCHOR_SELECTORS); } catch { anchor = null; }
+    if (anchor && anchor !== container && container.contains(anchor)) return anchor;
+
+    let parent = el.parentElement;
+    while (parent && parent !== container) {
+      if (parent.matches(CARD_CONTAINER_SELECTORS)) break;
+      const label = String(parent.className || '') + ' ' + (parent.getAttribute('data-testid') || '');
+      if (/price/i.test(label) && !/shipping|delivery|logistics/i.test(label)) return parent;
+      parent = parent.parentElement;
+    }
+    return el;
   }
 
   function findPriceByText(root) {
@@ -652,25 +690,66 @@
 
       .ebtt-card {
         all: initial;
-        display: inline-flex;
+        display: flex;
         flex-direction: column;
         box-sizing: border-box;
-        margin: 3px 0 3px 6px;
-        padding: 3px 8px 4px;
+        width: fit-content;
+        max-width: 100%;
+        min-width: 0;
+        margin: 4px 0;
+        padding: 6px 9px 7px;
         background: #e8f7ee;
         border: 1px solid #b7e2c6;
         border-radius: 8px;
         font-family: ${FONT};
-        white-space: nowrap;
-        vertical-align: middle;
+        white-space: normal;
+        vertical-align: top;
+        overflow-wrap: anywhere;
       }
-      .ebtt-card-total { font-size: 13px; font-weight: 800; line-height: 1.25; color: #0b7a3c; }
-      .ebtt-card-math { font-size: 10.5px; line-height: 1.3; color: #4b5563; }
+      .ebtt-card-total,
+      .ebtt-card-math {
+        display: block;
+        max-width: 100%;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .ebtt-card-total { font-size: var(--ebtt-card-total-size, 26px); font-weight: 800; line-height: 1.2; color: #0b7a3c; }
+      .ebtt-card-math { font-size: var(--ebtt-card-math-size, 21px); line-height: 1.3; color: #4b5563; }
       /* Replace mode. The :has() guards make hiding conditional on our box
          actually being present, so if eBay re-renders and removes it, the
          original price reappears instead of vanishing. */
       .ebtt-hide-price:has(+ #ebtt-badge),
       .ebtt-hide-price:has(+ .ebtt-card) { display: none !important; }
+
+      #ebtt-floating-gear {
+        all: initial;
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 2147483645;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        background: #fff;
+        border: 1px solid #b9c6dd;
+        border-radius: 50%;
+        box-shadow: 0 3px 12px rgba(16, 24, 40, .2);
+        color: #3665f3;
+        font-family: ${FONT};
+        font-size: 22px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      #ebtt-floating-gear:hover,
+      #ebtt-floating-gear:focus {
+        background: #eef3ff;
+        outline: 2px solid #3665f3;
+        outline-offset: 2px;
+      }
 
       #ebtt-panel {
         all: initial;
@@ -722,6 +801,26 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  function ensureFloatingGear() {
+    const existing = document.getElementById('ebtt-floating-gear');
+    if (existing) return existing;
+
+    const button = document.createElement('button');
+    button.id = 'ebtt-floating-gear';
+    button.dataset.ebtt = '';
+    button.type = 'button';
+    button.title = 'eBay True Total settings';
+    button.setAttribute('aria-label', 'Open eBay True Total settings');
+    button.textContent = '\u2699';
+    button.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openPanel();
+    });
+    (document.body || document.documentElement).appendChild(button);
+    return button;
+  }
+
   // A record of everything a render changed, so it can be undone cleanly.
   function newRecord() {
     return { nodes: [], classes: [] };
@@ -756,11 +855,14 @@
     return parts.join(' ');
   }
 
-  function renderCardBadge(price, state, money, tip, rec, replace) {
+  function renderCardBadge(price, state, money, tip, rec, replace, anchor) {
     const box = document.createElement('div');
     box.className = 'ebtt-card';
     box.dataset.ebtt = '';
     box.title = tip;
+    const scale = cardTextScale();
+    box.style.setProperty('--ebtt-card-total-size', (13 * scale) + 'px');
+    box.style.setProperty('--ebtt-card-math-size', (10.5 * scale) + 'px');
 
     const totalEl = document.createElement('span');
     totalEl.className = 'ebtt-card-total';
@@ -772,9 +874,10 @@
 
     box.appendChild(totalEl);
     box.appendChild(mathEl);
-    price.el.insertAdjacentElement('afterend', box);
+    const target = anchor || price.el;
+    target.insertAdjacentElement('afterend', box);
     rec.nodes.push(box);
-    if (replace) addClass(rec, price.el, 'ebtt-hide-price');
+    if (replace) addClass(rec, target, 'ebtt-hide-price');
     return rec;
   }
 
@@ -848,6 +951,7 @@
       '<option value="replace">Replace the price with the total</option>',
       '</select>',
       '</label>',
+      '<label class="ebtt-p-row">Listing text size %<input type="number" data-role="scale" min="100" max="300" step="25"></label>',
       '<label class="ebtt-p-row">Sales-tax rate %<input type="number" data-role="rate" min="0" max="30" step="0.001"></label>',
       '<label class="ebtt-p-row"><input type="checkbox" data-role="taxship"> Apply tax to shipping too</label>',
       '<label class="ebtt-p-row"><input type="checkbox" data-role="breakdown"> Show the math under the total</label>',
@@ -862,6 +966,7 @@
     const q = (role) => p.querySelector('[data-role="' + role + '"]');
     const enabled = q('enabled');
     const mode = q('mode');
+    const scale = q('scale');
     const rate = q('rate');
     const taxship = q('taxship');
     const breakdown = q('breakdown');
@@ -880,6 +985,7 @@
     const syncToPanel = () => {
       enabled.checked = !!settings.enabled;
       mode.value = settings.mode;
+      scale.value = String(Math.round(cardTextScale() * 100));
       rate.value = settings.taxRate;
       taxship.checked = !!settings.taxShipping;
       breakdown.checked = !!settings.showBreakdown;
@@ -893,6 +999,15 @@
 
     enabled.addEventListener('change', () => { saveSettings({ enabled: enabled.checked }); flashSaved(); refresh(); });
     mode.addEventListener('change', () => { saveSettings({ mode: mode.value }); flashSaved(); refresh(); });
+    scale.addEventListener('change', () => {
+      const entered = parseFloat(scale.value);
+      const value = Number.isFinite(entered) ? entered : 200;
+      const next = Math.max(100, Math.min(300, value)) / 100;
+      scale.value = String(Math.round(next * 100));
+      saveSettings({ textScale: next });
+      flashSaved();
+      refresh();
+    });
     rate.addEventListener('change', () => {
       const v = Math.max(0, Math.min(30, parseFloat(rate.value) || 0));
       rate.value = v;
@@ -919,6 +1034,7 @@
 
   function openPanel() {
     ensureStyles();
+    ensureFloatingGear();
     const p = ensurePanel();
     // Re-read settings every time the panel opens, so values changed elsewhere
     // (menu toggle, another tab, Reset) are always reflected.
@@ -1128,7 +1244,8 @@
     const rec = newRecord();
     const tip = breakdownTip(price, ship, money, state);
 
-    renderCardBadge(price, state, money, tip, rec, settings.mode === 'replace');
+    const anchor = cardPriceAnchor(price, container);
+    renderCardBadge(price, state, money, tip, rec, settings.mode === 'replace', anchor);
 
     UNIT_CACHE.set(container, { sig, rec, priceEl: price.el, priceValue: price.value });
     UNITS.add(container);
@@ -1165,11 +1282,12 @@
   }
 
   function run() {
+    ensureStyles();
+    ensureFloatingGear();
     if (!settings.enabled) {
       teardownAll();
       return;
     }
-    ensureStyles();
     runItemPage();
     runCardsPage();
   }

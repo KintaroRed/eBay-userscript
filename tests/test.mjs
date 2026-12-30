@@ -467,8 +467,11 @@ console.log('\n=== 19. settings persist across page loads (Tampermonkey legacy G
   const modeSel = panel.querySelector('[data-role="mode"]');
   modeSel.value = 'badge';
   modeSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
+  const scaleSel = panel.querySelector('[data-role="scale"]');
+  scaleSel.value = '150';
+  scaleSel.dispatchEvent(new first.w.Event('change', { bubbles: true }));
   await sleep(900);
-  check('written to GM storage', gmStore.get(SK)?.taxRate === 9.5 && gmStore.get(SK)?.mode === 'badge', `-> ${JSON.stringify(gmStore.get(SK))}`);
+  check('written to GM storage', gmStore.get(SK)?.taxRate === 9.5 && gmStore.get(SK)?.mode === 'badge' && gmStore.get(SK)?.textScale === 1.5, `-> ${JSON.stringify(gmStore.get(SK))}`);
   check('also mirrored to localStorage', !!first.w.localStorage.getItem(SK));
   check('save confirmation flashed in panel', panel.querySelector('.ebtt-p-autosave').textContent.includes('saved'), `-> "${panel.querySelector('.ebtt-p-autosave').textContent}"`);
   first.w.close();
@@ -479,6 +482,7 @@ console.log('\n=== 19. settings persist across page loads (Tampermonkey legacy G
   const p2 = second.w.document.getElementById('ebtt-panel');
   check('rate persisted across page load', p2.querySelector('[data-role="rate"]').value === '9.5', `-> ${p2.querySelector('[data-role="rate"]').value}`);
   check('mode persisted across page load', p2.querySelector('[data-role="mode"]').value === 'badge', `-> ${p2.querySelector('[data-role="mode"]').value}`);
+  check('text size persisted and applied across page load', p2.querySelector('[data-role="scale"]').value === '150' && second.w.document.querySelector('.ebtt-card')?.style.getPropertyValue('--ebtt-card-total-size') === '19.5px');
   check('persisted mode applied to the page', compacts(second.w).length === 3, `-> ${compacts(second.w).length}`);
   const pill = second.w.document.querySelector('.ebtt-card');
   check('persisted rate applied ($2.94 tax == 9.5% of $30.98, not 7.75%)', (pill?.title || '').includes('$2.94 tax'), `-> "${pill?.title}"`);
@@ -683,6 +687,43 @@ console.log('\n=== 26. HOME PAGE: unknown class names found generically, carouse
   const box = w.document.querySelector('.ebtt-card');
   check('box shows green total + math', !!box.querySelector('.ebtt-card-total') && !!box.querySelector('.ebtt-card-math'));
   check('tooltip explains the breakdown', (box.title || '').includes('shipping'), `-> "${box.title}"`);
+  w.close();
+}
+
+console.log('\n=== 27. nested similar-item prices, constrained cards, and adjustable text size ===');
+{
+  const html = `<!doctype html><html><head><title>x | eBay</title></head><body>
+  <ul class="srp-results"><li class="s-card">
+    <div data-testid="x-price-primary">
+      <span class="ux-textspans ux-textspans--BOLD">US $20.00</span>
+      <span class="ux-textspans ux-textspans--STRIKETHROUGH">Was US $25.00</span>
+    </div>
+    <span class="s-item__shipping">+ US $5.00 shipping</span>
+  </li></ul></body></html>`;
+  const { w, store } = boot(html, 'https://www.ebay.com/sch/i.html?_nkw=nested', {});
+  await sleep(1200);
+  const priceBlock = w.document.querySelector('[data-testid="x-price-primary"]');
+  const box = cards(w)[0];
+  check('nested listing keeps the correct $26.94 total', cards(w).length === 1 && compactTexts(w)[0] === '$26.94', `-> ${JSON.stringify(compactTexts(w))}`);
+  check('whole nested price container is hidden', priceBlock.classList.contains('ebtt-hide-price'));
+  check('box is inserted after the whole price container', box.previousElementSibling === priceBlock);
+  check('self-healing guard still matches the container', priceBlock.matches('.ebtt-hide-price:has(+ .ebtt-card)'));
+  const styleText = w.document.getElementById('ebtt-style').textContent;
+  check('card width is constrained to its listing', /width:\s*fit-content/.test(styleText) && /max-width:\s*100%/.test(styleText));
+  check('card text wraps instead of forcing nowrap', styleText.includes('white-space: normal') && !styleText.includes('white-space: nowrap'));
+  check('default listing text is roughly doubled', box.style.getPropertyValue('--ebtt-card-total-size') === '26px' && box.style.getPropertyValue('--ebtt-card-math-size') === '21px');
+  const gear = w.document.getElementById('ebtt-floating-gear');
+  check('floating settings gear is available on listing pages', !!gear);
+  gear.click();
+  const panel = w.document.getElementById('ebtt-panel');
+  const scale = panel.querySelector('[data-role="scale"]');
+  check('floating gear opens the panel at the 200% default', panel.classList.contains('ebtt-open') && scale.value === '200');
+  scale.value = '150';
+  scale.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(900);
+  check('text size saves to settings storage', store.get(SK).textScale === 1.5, `-> ${store.get(SK).textScale}`);
+  check('text size redraws the listing at 150%', cards(w)[0].style.getPropertyValue('--ebtt-card-total-size') === '19.5px');
+  check('redraw keeps the total accurate', compactTexts(w)[0] === '$26.94', `-> ${compactTexts(w)[0]}`);
   w.close();
 }
 
