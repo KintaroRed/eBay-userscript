@@ -73,9 +73,12 @@ Two settings/modes must always work: `replace` (default) and `badge` (total adde
 /home/user/
 ├── ebay-true-total.user.js     ← THE DELIVERABLE (v0.0.7)
 ├── HANDOFF.md                  ← this document
+├── README.md                   ← public overview, Tampermonkey install & usage guide
+├── docs/
+│   └── index.html              ← public landing/documentation page (GitHub Pages from /docs)
 └── tests/
     ├── test.mjs                ← 26 sections / 134 checks (jsdom, real script loaded)
-    ├── money.test.mjs          ← 17 money-parser cases, extracts functions from the shipped file
+    ├── money.test.mjs          ← 18 money-parser cases, extracts functions from the shipped file
     ├── eslint.config.mjs       ← recommended + strict stylistic rules
     ├── package.json            ← type:module; script "test" = node test.mjs && node money.test.mjs
     ├── ebtt.js                 ← COPY of the script for linting (not snapshotted)

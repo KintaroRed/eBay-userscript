@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>eBay True Total — See the real cost before checkout</title>
+  <meta name="description" content="A Tampermonkey userscript that shows item price + shipping + estimated sales tax everywhere on eBay. Free, local, and self-healing.">
+  <style>
+    :root {
+      --blue: #3665f3;
+      --blue-dark: #1a3fb8;
+      --green: #0b7a3c;
+      --green-bg: #e8f7ee;
+      --green-border: #b7e2c6;
+      --ink: #111820;
+      --muted: #52606d;
+      --line: #dfe5ee;
+      --surface: #ffffff;
+      --page: #f6f8fc;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    a { color: var(--blue-dark); }
+    a:hover { color: var(--green); }
+    .wrap { width: min(1080px, calc(100% - 40px)); margin: 0 auto; }
+
+    header {
+      background: linear-gradient(160deg, #102a6b 0%, #244bb5 55%, #3665f3 100%);
+      color: #fff;
+      padding: 64px 0 72px;
+    }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 48px;
+    }
+    .brand { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; color: #fff; text-decoration: none; }
+    .brand span { color: #7ce6a8; }
+    .navlinks { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; }
+    .navlinks a { color: #dbe6ff; text-decoration: none; font-weight: 600; }
+    .navlinks a:hover { color: #fff; }
+    .hero { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 44px; align-items: center; }
+    .tag {
+      display: inline-block; padding: 4px 11px; border-radius: 999px;
+      background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+      font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    }
+    h1 { font-size: clamp(32px, 4.2vw, 48px); line-height: 1.12; letter-spacing: -0.03em; margin: 18px 0 16px; }
+    .lede { font-size: 18px; color: #dbe6ff; max-width: 52ch; margin: 0 0 28px; }
+    .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      display: inline-block; padding: 12px 20px; border-radius: 999px;
+      font-weight: 700; text-decoration: none; border: 1px solid transparent;
+      font-size: 15px; cursor: pointer; transition: transform .12s ease, background .12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: #fff; color: #1a3fb8; }
+    .btn-primary:hover { background: #eef3ff; color: #1a3fb8; }
+    .btn-ghost { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.4); }
+    .btn-ghost:hover { background: rgba(255,255,255,.2); color: #fff; }
+    .hero-note { font-size: 13px; color: #c6d6ff; margin: 16px 0 0; }
+
+    .preview {
+      background: #fff; color: var(--ink); border-radius: var(--radius);
+      box-shadow: 0 22px 50px rgba(6, 18, 54, .28); padding: 20px;
+    }
+    .preview-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line);
+      padding-bottom: 10px; margin-bottom: 14px;
+    }
+    .pill { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-border); border-radius: 999px; padding: 2px 9px; font-weight: 700; }
+    .item-row { display: flex; gap: 14px; align-items: flex-start; }
+    .thumb {
+      width: 84px; height: 84px; flex: none; border-radius: 9px;
+      background: linear-gradient(135deg, #e9efff, #d7e3ff);
+      display: grid; place-items: center; font-size: 30px;
+    }
+    .item-title { font-weight: 700; font-size: 15px; line-height: 1.35; margin-bottom: 8px; }
+    .ebay-price { font-size: 13px; color: var(--muted); text-decoration: line-through; }
+    .ebtt-card {
+      display: inline-flex; flex-direction: column; gap: 1px;
+      margin-top: 8px; padding: 8px 13px;
+      background: var(--green-bg); border: 1px solid var(--green-border);
+      border-radius: 9px;
+    }
+    .ebtt-total { font-size: 22px; font-weight: 800; color: var(--green); letter-spacing: -.02em; line-height: 1.2; }
+    .ebtt-math { font-size: 12.5px; color: #4b5563; }
+    .preview-caption { margin: 14px 0 0; font-size: 12.5px; color: var(--muted); }
+
+    main section { padding: 58px 0; }
+    section + section { border-top: 1px solid var(--line); }
+    h2 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 10px; }
+    h3 { font-size: 18px; margin: 0 0 8px; }
+    .sub { color: var(--muted); max-width: 66ch; margin: 0 0 30px; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 20px 22px;
+    }
+    .card .icon { font-size: 22px; margin-bottom: 8px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+    .steps { counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+    .step {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 22px; position: relative;
+    }
+    .step::before {
+      counter-increment: step; content: counter(step);
+      position: absolute; top: -12px; left: 20px;
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--blue); color: #fff; font-weight: 800; font-size: 14px;
+      display: grid; place-items: center;
+    }
+    .step p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+    .demo {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center;
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px;
+    }
+    .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
+    .field label { font-weight: 600; font-size: 14.5px; }
+    .field input[type="number"] {
+      width: 110px; padding: 7px 10px; border: 1px solid #c3cee0; border-radius: 8px; font: inherit; text-align: right;
+    }
+    .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin-top: 14px; }
+    .demo-result { background: var(--page); border: 1px solid var(--line); border-radius: 12px; padding: 24px; text-align: center; }
+    .demo-result .ebtt-card { margin-top: 12px; vertical-align: middle; }
+    .formula { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--muted); margin: 14px 0 0; }
+
+    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 14.5px; }
+    th, td { text-align: left; padding: 13px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { background: #eef2fa; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    tr:last-child td { border-bottom: 0; }
+    code { background: #eef2fa; padding: 2px 5px; border-radius: 5px; font-size: .9em; }
+
+    details { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
+    summary { font-weight: 700; cursor: pointer; }
+    details p { color: var(--muted); margin: 10px 0 0; font-size: 14.5px; }
+
+    .notice {
+      background: #fff8e8; border: 1px solid #f2dca8; border-left: 4px solid #d99500;
+      border-radius: 10px; padding: 14px 18px; color: #5c430b; font-size: 14.5px;
+    }
+    .links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 22px; }
+    .links a { font-weight: 700; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 13.5px; }
+    footer p { margin: 6px 0; }
+
+    @media (max-width: 780px) {
+      header { padding: 40px 0 48px; }
+      .hero, .demo { grid-template-columns: 1fr; }
+      .navlinks { gap: 14px; }
+      table { display: block; overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav>
+        <a class="brand" href="#top">eBay <span>True Total</span></a>
+        <div class="navlinks">
+          <a href="#features">Features</a>
+          <a href="#install">Install</a>
+          <a href="#settings">Settings</a>
+          <a href="#demo">Try the math</a>
+          <a href="#faq">FAQ</a>
+        </div>
+      </nav>
+      <div class="hero" id="top">
+        <div>
+          <span class="tag">Tampermonkey userscript · v0.0.7 · Free &amp; open source</span>
+          <h1>Know what an eBay listing <em>really</em> costs.</h1>
+          <p class="lede">eBay shows the price here, shipping there, and sales tax only at checkout. This script adds them up and puts one clear, green total on every listing — item pages, search results, category and store pages, and home tiles.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js">Install the userscript ↓</a>
+            <a class="btn btn-ghost" href="#install">How to install</a>
+          </div>
+          <p class="hero-note">Requires Tampermonkey (or Violentmonkey). Runs locally in your browser — no account, no tracking, no network calls.</p>
+        </div>
+        <div class="preview" aria-label="Example of an eBay listing with the true total box">
+          <div class="preview-bar"><span>Example listing · Replace mode</span><span class="pill">True Total active</span></div>
+          <div class="item-row">
+            <div class="thumb" aria-hidden="true">🎮</div>
+            <div>
+              <div class="item-title">Fire Emblem Warriors: Three Hopes — Nintendo Switch</div>
+              <div class="ebay-price">$24.99 (replaced by true total)</div>
+              <div class="ebtt-card" title="Item $24.99 + $5.99 shipping + $2.40 estimated tax = $33.38 • estimate only, eBay calculates tax at checkout">
+                <span class="ebtt-total">$33.38</span>
+                <span class="ebtt-math">$24.99 + $5.99 ship + $2.40 tax</span>
+              </div>
+            </div>
+          </div>
+          <p class="preview-caption">Bold green final number + the math right underneath. Hover the box for the full breakdown.</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="features">
+      <div class="wrap">
+        <h2>What it does</h2>
+        <p class="sub">One consistent green box wherever eBay shows a price — so you can compare listings on the real bottom-line number, not the sticker price.</p>
+        <div class="grid">
+          <div class="card"><div class="icon">🏷️</div><h3>Entire eBay, not just item pages</h3><p>Search results, category and store pages, "For you" home tiles, and "similar items" carousels all get a total. A generic price detector handles eBay's changing layouts.</p></div>
+          <div class="card"><div class="icon">➕</div><h3>Price + shipping + estimated tax</h3><p>Free shipping and local pickup count as $0. When shipping isn't listed, the total excludes it and says <code>+ ship not shown</code> so you're never misled.</p></div>
+          <div class="card"><div class="icon">🔁</div><h3>Replace or keep eBay's price</h3><p>Default <strong>Replace</strong> puts the green box exactly where the price was. Prefer both? Switch to <strong>Badge</strong> to keep the original price visible beside it.</p></div>
+          <div class="card"><div class="icon">⚙️</div><h3>Your tax rate, editable in-page</h3><p>Defaults to 7.75% (San Diego, CA combined). Enter the combined rate for your delivery address in the settings panel and choose whether shipping is taxable.</p></div>
+          <div class="card"><div class="icon">💾</div><h3>Settings stay saved</h3><p>Changes save automatically and persist across pages and visits via Tampermonkey storage, with a localStorage mirror and migration from older versions.</p></div>
+          <div class="card"><div class="icon">🛡️</div><h3>Self-healing, no flashing</h3><p>In Replace mode the original price is hidden only while our box exists (CSS <code>:has()</code> guard). If eBay re-renders and removes the box, the price reappears automatically instead of vanishing.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2>Install in 4 steps</h2>
+        <p class="sub">Takes about a minute. No eBay account changes and no configuration required to start.</p>
+        <div class="steps">
+          <div class="step"><h3>Add Tampermonkey</h3><p>Install the <a href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo" target="_blank" rel="noopener">Chrome / Edge / Brave extension</a>, <a href="https://addons.mozilla.org/en-US/firefox/addon/tampermonkey/" target="_blank" rel="noopener">Firefox add-on</a>, or <a href="https://apps.apple.com/app/tampermonkey/id1482490089" target="_blank" rel="noopener">Safari app</a>.</p></div>
+          <div class="step"><h3>Install the script</h3><p>Click <a href="https://github.com/KintaroRed/eBay-userscript/raw/main/ebay-true-total.user.js">ebay-true-total.user.js</a>. Tampermonkey shows a confirmation screen with the script name, version, and supported eBay domains.</p></div>
+          <div class="step"><h3>Confirm</h3><p>Click <strong>Install</strong>. That's it — visit any eBay page and totals appear automatically when the page loads.</p></div>
+          <div class="step"><h3>Set your tax rate</h3><p>Click <strong>⚙</strong> on the "Total cost" card of an item page, or use the Tampermonkey menu → <strong>⚙ eBay True Total: settings</strong>. Enter your local combined rate.</p></div>
+        </div>
+        <div class="notice" style="margin-top:26px">
+          <strong>Totals are estimates.</strong> eBay computes actual sales tax at checkout from your delivery address. Set the combined state + county + city rate for that address to get the closest estimate.
+        </div>
+      </div>
+    </section>
+
+    <section id="settings">
+      <div class="wrap">
+        <h2>Using the settings panel</h2>
+        <p class="sub">Open it from the ⚙ gear on an item-page total card, or from Tampermonkey's toolbar menu → <strong>⚙ eBay True Total: settings</strong>. Press <strong>Esc</strong> to close. There's also a <strong>Toggle true total on/off</strong> menu command. Every change saves automatically and redraws the page immediately.</p>
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>Show the true total on listings</td><td>On</td><td>Master switch — turn off to see eBay exactly as it was.</td></tr>
+            <tr><td>Display</td><td>Replace the price with the total</td><td><strong>Replace</strong> puts the green box in the price's exact position; <strong>Add near the price</strong> keeps eBay's price and adds a badge beside it.</td></tr>
+            <tr><td>Sales-tax rate %</td><td>7.75 (San Diego, CA)</td><td>Combined tax rate for your delivery address (0–30). Set to 0 to hide the tax line.</td></tr>
+            <tr><td>Apply tax to shipping too</td><td>On</td><td>Most US states tax shipping. Turn off if yours doesn't.</td></tr>
+            <tr><td>Show the math under the total</td><td>On</td><td>Item-page breakdown: <code>$24.99 item + $5.99 shipping + $2.40 tax (7.75% of item + shipping)</code>.</td></tr>
+            <tr><td>Reset defaults</td><td>—</td><td>Returns all settings to the defaults above.</td></tr>
+          </tbody>
+        </table>
+        <p class="sub" style="margin:20px 0 0">Supported eBay domains: ebay.com, .co.uk, .ca, .com.au, .ie, .de, .fr, .it, .es, .at, .ch, .nl, .be, .pl. Currency and localized shipping words are detected from the page.</p>
+      </div>
+    </section>
+
+    <section id="demo">
+      <div class="wrap">
+        <h2>Try the math</h2>
+        <p class="sub">Adjust these numbers to see how the estimate is calculated. This is the same formula the userscript uses on eBay.</p>
+        <div class="demo">
+          <div>
+            <div class="field"><label for="d-price">Item price ($)</label><input id="d-price" type="number" min="0" step="0.01" value="24.99"></div>
+            <div class="field"><label for="d-ship">Shipping ($)</label><input id="d-ship" type="number" min="0" step="0.01" value="5.99"></div>
+            <div class="field"><label for="d-rate">Sales-tax rate (%)</label><input id="d-rate" type="number" min="0" max="30" step="0.001" value="7.75"></div>
+            <label class="check"><input id="d-taxship" type="checkbox" checked> Apply tax to shipping too</label>
+          </div>
+          <div class="demo-result">
+            <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#52606d">True total</div>
+            <div class="ebtt-card">
+              <span class="ebtt-total" id="d-total">$33.38</span>
+              <span class="ebtt-math" id="d-math">$24.99 + $5.99 ship + $2.40 tax</span>
+            </div>
+            <p class="formula" id="d-formula">tax = ($24.99 + $5.99) × 7.75% = $2.40</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Questions &amp; troubleshooting</h2>
+        <p class="sub"></p>
+        <details>
+          <summary>Why is the total different from my checkout total?</summary>
+          <p>eBay calculates sales tax using your delivery address and its own tax rules, which can differ from a flat rate. Open the settings panel and enter the combined rate (state + county + city) for your address, then check "Apply tax to shipping too". Totals are always estimates.</p>
+        </details>
+        <details>
+          <summary>What does "+ ship not shown" mean?</summary>
+          <p>The listing didn't display a shipping amount that the script could read. To avoid inventing a number, shipping is excluded from the total and the math line says so — item pages also show a warning. Free shipping and local pickup are counted as $0.</p>
+        </details>
+        <details>
+          <summary>Nothing changed on eBay — what should I check?</summary>
+          <p>Make sure Tampermonkey is installed and enabled (not paused), that the script is enabled in its dashboard, and that you're on a supported <code>ebay.*</code> domain. On Chrome/Edge, check the extensions puzzle-piece menu. If a page was already open, reload it.</p>
+        </details>
+        <details>
+          <summary>How do I see eBay's original price again?</summary>
+          <p>In the settings panel, change Display to "Add the total near the price (keep original)". You can also toggle the whole script off from Tampermonkey's menu.</p>
+        </details>
+        <details>
+          <summary>Does it send my browsing data anywhere?</summary>
+          <p>No. The script makes no network requests and stores only your settings locally. It reads prices and shipping from the eBay page you're already viewing.</p>
+        </details>
+        <details>
+          <summary>Does it work in Firefox, Safari, or Violentmonkey?</summary>
+          <p>Yes — Tampermonkey on Chrome, Edge, Firefox, and Safari, and Violentmonkey where available. The script uses standard <code>GM_*</code> storage and menu APIs, with a localStorage fallback.</p>
+        </details>
+        <div class="links">
+          <a href="https://github.com/KintaroRed/eBay-userscript">GitHub repository →</a>
+          <a href="https://github.com/KintaroRed/eBay-userscript/blob/main/README.md">Full README →</a>
+          <a href="https://github.com/KintaroRed/eBay-userscript/issues">Report an issue →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p><strong>eBay True Total</strong> · v0.0.7 · MIT license · <a href="https://github.com/KintaroRed/eBay-userscript">KintaroRed/eBay-userscript</a></p>
+      <p>Estimates only — eBay calculates actual sales tax at checkout from your delivery address. Not affiliated with eBay Inc.</p>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const money = (v) => '$' + v.toFixed(2);
+      const $ = (id) => document.getElementById(id);
+      const update = () => {
+        const price = Math.max(0, parseFloat($('d-price').value) || 0);
+        const ship = Math.max(0, parseFloat($('d-ship').value) || 0);
+        const rate = Math.max(0, Math.min(30, parseFloat($('d-rate').value) || 0));
+        const taxShipping = $('d-taxship').checked;
+        const base = price + (taxShipping ? ship : 0);
+        const tax = base * (rate / 100);
+        $('d-total').textContent = money(price + ship + tax);
+        $('d-math').textContent = money(price) + ' + ' + money(ship) + ' ship' + (rate > 0 ? ' + ' + money(tax) + ' tax' : '');
+        $('d-formula').textContent = rate > 0
+          ? 'tax = (' + money(price) + (taxShipping ? ' + ' + money(ship) : '') + ') × ' + rate + '% = ' + money(tax)
+          : 'tax = 0% (tax line hidden)';
+      };
+      ['d-price', 'd-ship', 'd-rate', 'd-taxship'].forEach((id) => {
+        $(id).addEventListener('input', update);
+        $(id).addEventListener('change', update);
+      });
+      update();
+    })();
+  </script>
+</body>
+</html>
