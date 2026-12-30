@@ -1,0 +1,14 @@
+{
+  "name": "ebtt-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs && node money.test.mjs",
+    "lint": "eslint ebtt.js"
+  },
+  "dependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "jsdom": "^24.1.3"
+  }
+}
